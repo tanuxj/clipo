@@ -49,6 +49,17 @@ describe('app basics', () => {
     const denied = await request(app).get('/api/v1').set('Origin', 'https://evil.example');
     expect(denied.headers['access-control-allow-origin']).toBeUndefined();
   });
+
+  it('allows the CSRF header and credentials in cross-origin preflights (web app on another port)', async () => {
+    const res = await request(app)
+      .options('/api/v1/auth/refresh')
+      .set('Origin', 'http://localhost:3000')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'x-csrf-token,content-type');
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-headers']).toMatch(/x-csrf-token/i);
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
+  });
 });
 
 describe('validate middleware', () => {

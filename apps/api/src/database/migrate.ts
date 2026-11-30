@@ -12,7 +12,7 @@ type MigrationModule = {
   down: (qi: QueryInterface) => Promise<void>;
 };
 
-export function createUmzug() {
+export function createUmzug(options: { silent?: boolean } = {}) {
   const sequelize = getSequelize();
   return new Umzug<QueryInterface>({
     migrations: {
@@ -30,7 +30,7 @@ export function createUmzug() {
     },
     context: sequelize.getQueryInterface(),
     storage: new SequelizeStorage({ sequelize, tableName: 'sequelize_meta' }),
-    logger: console,
+    logger: options.silent ? undefined : console,
   });
 }
 

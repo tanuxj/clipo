@@ -5,9 +5,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { useLogout, useSession } from '@/features/auth/use-auth';
+import { useActiveWorkspace } from '@/features/workspaces/use-workspaces';
 import { useApiStatus } from '@/hooks/use-api-status';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/ui-store';
+import { useWorkspaceStore } from '@/stores/workspace-store';
 import { Wordmark } from './wordmark';
 
 const NAV = [
@@ -29,6 +32,45 @@ function ApiStatus() {
       />
       {text}
     </p>
+  );
+}
+
+function AccountPanel() {
+  const { data } = useSession();
+  const active = useActiveWorkspace();
+  const setActive = useWorkspaceStore((s) => s.setActiveWorkspaceId);
+  const logout = useLogout();
+  if (!data) return null;
+
+  return (
+    <div className="space-y-4 border-t border-line p-4">
+      <div className="space-y-1.5">
+        <p className="label text-muted-foreground">Workspace</p>
+        {data.workspaces.length > 1 ? (
+          <select
+            aria-label="Active workspace"
+            value={active?.id}
+            onChange={(e) => setActive(e.target.value)}
+            className="h-10 w-full rounded-md border border-line bg-surface px-2 text-sm"
+          >
+            {data.workspaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p className="truncate text-sm font-medium">{active?.name}</p>
+        )}
+      </div>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium">{data.user.name}</p>
+        <p className="truncate text-xs text-muted-foreground">{data.user.email}</p>
+      </div>
+      <Button variant="outline" size="sm" className="w-full" disabled={logout.isPending} onClick={() => logout.mutate()}>
+        {logout.isPending ? 'Logging out…' : 'Log out'}
+      </Button>
+    </div>
   );
 }
 
@@ -74,7 +116,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-        <div className="border-t border-line p-5">
+        <AccountPanel />
+        <div className="border-t border-line px-5 py-3">
           <ApiStatus />
         </div>
       </aside>

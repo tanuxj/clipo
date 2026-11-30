@@ -8,6 +8,8 @@ import type { Env } from './config/env';
 import { getLogger } from './common/logger/logger';
 import { errorHandler, notFoundHandler } from './common/middleware/error-handler';
 import { requestId } from './common/middleware/request-id';
+import { csrfProtection } from './common/guards/auth.guards';
+import type { Services } from './container';
 import { createHealthRouter } from './modules/health/health.routes';
 import type { HealthService } from './modules/health/health.service';
 import { createApiRouter } from './routes';
@@ -16,6 +18,10 @@ export interface AppDependencies {
   health: HealthService;
   /** Optional global rate limiter (Redis-backed in production). */
   rateLimiter?: RequestHandler;
+  /** Stricter limiter for login/register/refresh. */
+  authRateLimiter?: RequestHandler;
+  /** Feature modules; omitted in tests that only exercise health/error handling. */
+  services?: Services;
 }
 
 /**
@@ -53,7 +59,7 @@ export function createApp(env: Env, deps: AppDependencies): Express {
       origin: env.CORS_ORIGINS,
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-CSRF-Token', 'Idempotency-Key'],
       exposedHeaders: ['X-Request-Id'],
       maxAge: 600,
     }),
@@ -65,7 +71,9 @@ export function createApp(env: Env, deps: AppDependencies): Express {
   app.use(cookieParser());
 
   if (deps.rateLimiter) app.use('/api', deps.rateLimiter);
-  app.use('/api/v1', createApiRouter());
+  // Cookie-authenticated state changes must carry the double-submit CSRF header.
+  app.use('/api/v1', csrfProtection);
+  app.use('/api/v1', createApiRouter(deps.services, { authLimiter: deps.authRateLimiter }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

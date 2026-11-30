@@ -26,9 +26,15 @@ update `DATABASE_URL` to match. Same for `REDIS_PORT` and `RABBITMQ_PORT`.
 | `pnpm db:migrate` / `db:migrate:down` / `db:status` | Apply, revert one, or list migrations |
 | `pnpm infra:up` / `infra:down` | Start/stop Postgres, Redis, RabbitMQ |
 
+`pnpm test` needs Postgres running (`pnpm infra:up`): it creates and migrates a dedicated `clipo_test` database
+and runs the API integration tests against it. It never touches your dev database.
+
 RabbitMQ management UI: http://localhost:15672 (credentials from `.env`).
 
 ## Full stack in Docker
+
+The API image runs with `NODE_ENV=production`, which rejects placeholder secrets. Put a real value in `.env` first:
+`ACCESS_TOKEN_SECRET=$(openssl rand -base64 48)`.
 
 ```bash
 docker compose --profile apps up -d --build   # migrate -> api, web, ai-service, nginx on :8080

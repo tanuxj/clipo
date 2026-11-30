@@ -72,6 +72,8 @@ services:
       APP_URL: ${APP_URL:-http://localhost:8080}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       TRUST_PROXY: "1"
+      # Required. Generate with: openssl rand -base64 48 (placeholder values are rejected in production).
+      ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET:?set ACCESS_TOKEN_SECRET in .env}
       DATABASE_URL: postgres://${POSTGRES_USER:-clipo}:${POSTGRES_PASSWORD:-clipo}@postgres:5432/${POSTGRES_DB:-clipo}
       REDIS_URL: redis://redis:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-clipo}:${RABBITMQ_PASSWORD:-clipo}@rabbitmq:5672

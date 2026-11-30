@@ -5,8 +5,8 @@ Full product and engineering spec: [`ai_video_repurposing_saas_complete_spec.md`
 
 ## Status
 
-**Milestone 1 – Foundation** is in place. Everything beyond it (auth, uploads, billing, the AI pipeline) is
-not built yet; see [`int.md`](./int.md) for what is and isn't done.
+**Phase 1 (foundation)** and **Phase 2 (auth and workspaces)** are done. Uploads, billing and the AI pipeline
+are not built yet; see [`int.md`](./int.md) for what is and isn't done, and [`docs/API.md`](./docs/API.md) for the API.
 
 | Area | State |
 | --- | --- |
@@ -15,7 +15,8 @@ not built yet; see [`int.md`](./int.md) for what is and isn't done.
 | Queue | RabbitMQ topology (per-stage durable queue + retry + dead-letter) and a transactional outbox relay |
 | Cache / rate limit | Redis |
 | AI service (FastAPI) | Skeleton with health endpoints only |
-| Web (Next.js App Router) | Shell: marketing page, auth pages (no backend yet), dashboard layout with honest empty states |
+| Auth and tenancy | Register/login/logout, rotating refresh tokens with theft detection, CSRF, workspaces with roles, cross-tenant isolation tests |
+| Web (Next.js App Router) | Mux-inspired design; working register/login, route guards, dashboard shell, settings with real account + member data |
 | Infra | Docker Compose, Nginx, GitHub Actions CI |
 
 ## Layout

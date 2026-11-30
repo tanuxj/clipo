@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react';
 import { DashboardShell } from '@/components/layout/dashboard-shell';
+import { AuthGate } from '@/features/auth/auth-gates';
 
-// Auth gating is added with the authentication milestone (middleware + session check).
 export default function DashboardLayout({ children }: { children: ReactNode }) {
-  return <DashboardShell>{children}</DashboardShell>;
+  return (
+    <AuthGate>
+      <DashboardShell>{children}</DashboardShell>
+    </AuthGate>
+  );
 }

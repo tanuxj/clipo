@@ -1,11 +1,13 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { FormField } from '@/components/ui/form-field';
+import { ApiError } from '@/lib/api-client';
+import { useLogin } from './use-auth';
 
 const loginSchema = z.object({
   email: z.string().trim().min(1, 'Enter your email').email('Enter a valid email'),
@@ -13,70 +15,49 @@ const loginSchema = z.object({
 });
 type LoginValues = z.infer<typeof loginSchema>;
 
-/**
- * Validated form shell. The login endpoint does not exist yet (milestone 2), so
- * submitting reports that honestly instead of pretending to sign in.
- */
 export function LoginForm() {
-  const [notice, setNotice] = useState<string | null>(null);
+  const next = useSearchParams().get('next');
+  const login = useLogin(next);
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors },
   } = useForm<LoginValues>({ resolver: zodResolver(loginSchema) });
 
-  const onSubmit = handleSubmit(async () => {
-    setNotice('Sign-in is not available yet. It arrives with the authentication milestone.');
-  });
+  const serverError =
+    login.error instanceof ApiError
+      ? login.error.status === 429
+        ? 'Too many attempts. Wait a minute and try again.'
+        : login.error.message
+      : login.error
+        ? 'Something went wrong. Please try again.'
+        : null;
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
-      <div className="space-y-1.5">
-        <label htmlFor="email" className="label">
-          Email
-        </label>
-        <Input
-          id="email"
-          type="email"
-          autoComplete="email"
-          aria-invalid={!!errors.email}
-          aria-describedby={errors.email ? 'email-error' : undefined}
-          {...register('email')}
-        />
-        {errors.email && (
-          <p id="email-error" role="alert" className="text-sm text-destructive">
-            {errors.email.message}
-          </p>
-        )}
-      </div>
+    <form onSubmit={handleSubmit((v) => login.mutate(v))} className="space-y-4" noValidate>
+      <FormField
+        label="Email"
+        type="email"
+        autoComplete="email"
+        error={errors.email?.message}
+        {...register('email')}
+      />
+      <FormField
+        label="Password"
+        type="password"
+        autoComplete="current-password"
+        error={errors.password?.message}
+        {...register('password')}
+      />
 
-      <div className="space-y-1.5">
-        <label htmlFor="password" className="label">
-          Password
-        </label>
-        <Input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          aria-invalid={!!errors.password}
-          aria-describedby={errors.password ? 'password-error' : undefined}
-          {...register('password')}
-        />
-        {errors.password && (
-          <p id="password-error" role="alert" className="text-sm text-destructive">
-            {errors.password.message}
-          </p>
-        )}
-      </div>
-
-      {notice && (
-        <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-          {notice}
+      {serverError && (
+        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {serverError}
         </p>
       )}
 
-      <Button type="submit" className="w-full" disabled={isSubmitting}>
-        Log in
+      <Button type="submit" className="w-full" disabled={login.isPending}>
+        {login.isPending ? 'Logging in…' : 'Log in'}
       </Button>
     </form>
   );

@@ -16,6 +16,16 @@ jobs:
   node:
     name: Node (lint, typecheck, test, build)
     runs-on: ubuntu-latest
+    # Integration tests run against real Postgres (they create and migrate clipo_test).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: clipo
+          POSTGRES_PASSWORD: clipo
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U clipo" --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -46,6 +56,7 @@ jobs:
           --health-cmd "pg_isready -U clipo" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       NODE_ENV: test
+      ACCESS_TOKEN_SECRET: ci-only-access-token-secret-0123456789abcdef
       DATABASE_URL: postgres://clipo:clipo@localhost:5432/clipo
       REDIS_URL: redis://localhost:6379
       RABBITMQ_URL: amqp://clipo:clipo@localhost:5672

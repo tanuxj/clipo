@@ -9,6 +9,7 @@ import { OutboxPublisher } from './common/events/outbox';
 import { createRateLimiter } from './common/middleware/rate-limit';
 import { closeSequelize, getSequelize } from './database/sequelize';
 import { initModels } from './database/models';
+import { buildServices } from './container';
 import { HealthService } from './modules/health/health.service';
 
 async function main(): Promise<void> {
@@ -19,7 +20,7 @@ async function main(): Promise<void> {
   // Infrastructure. The API refuses to start if a hard dependency is missing.
   const sequelize = getSequelize();
   await sequelize.authenticate();
-  initModels(sequelize);
+  const models = initModels(sequelize);
   await connectRedis();
   await connectRabbit();
 
@@ -36,10 +37,13 @@ async function main(): Promise<void> {
 
   const app = createApp(env, {
     health,
+    services: buildServices(env, sequelize, models),
     rateLimiter: createRateLimiter(
       { windowMs: env.RATE_LIMIT_WINDOW_MS, limit: env.RATE_LIMIT_MAX, prefix: 'global' },
       getRedis(),
     ),
+    // 10 credential attempts per minute per IP.
+    authRateLimiter: createRateLimiter({ windowMs: 60_000, limit: 10, prefix: 'auth' }, getRedis()),
   });
 
   const outbox = new OutboxPublisher(sequelize, env.OUTBOX_POLL_INTERVAL_MS);

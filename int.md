@@ -4,42 +4,51 @@ Last updated: 2026-11-30 (Milestone 1 – Foundation)
 
 ## Implemented and verified
 
-- API boots against real Postgres, Redis and RabbitMQ; `/health/live` and `/health/ready` return real
-  dependency status (503 + generic error text when a dependency is down).
-- Migrations apply, revert one step, and re-apply cleanly on PostgreSQL 16 (advisory-locked runner).
-- Transactional outbox: a `PENDING` row is relayed to the durable `clipo.ingestion` queue and marked
-  `PUBLISHED` (checked manually against the local RabbitMQ).
-- Jest: 16 tests (health, error envelope, CORS allow-list, request-id, validation middleware, env
-  validation, RabbitMQ topology, job state machine). Pytest: 3 tests (AI service health).
-- Typecheck, ESLint and Next.js production build pass.
+**Phase 1 - foundation**
+- API boots against real Postgres, Redis and RabbitMQ; `/health/live` and `/health/ready` report real
+  dependency status. Migrations apply, revert and re-apply cleanly. The outbox relays rows to RabbitMQ.
+- The API Docker image was built and run (non-root, clean SIGTERM shutdown, compiled migration runner).
 
-## Not built yet (by milestone)
+**Phase 2 - auth and workspaces (2026-11-30)**
+- Jest: 54 tests, including 31 integration tests against a real `clipo_test` Postgres database: registration,
+  login, generic credential errors, disabled accounts, CSRF, logout revocation, refresh rotation, replay
+  inside/outside the grace window (family revocation), cross-workspace access (404 not 403), role hierarchy,
+  member removal, owner protection.
+- Real-browser run (Chrome via puppeteer-core, 17/17): register, dashboard guard and `?next=` redirect, open-redirect
+  rejection, HttpOnly cookies invisible to JS, reload keeps the session, silent refresh after the access cookie is
+  removed, logout, wrong-password message, settings page showing real members, no console errors.
+  That script lives outside the repo (scratchpad); it should become a Playwright test (spec section 16).
+- Bugs found by running it for real: models lost their associations when `initModels` ran twice; the CORS
+  allow-list lacked `X-CSRF-Token`, which would have broken every authenticated POST from the browser in the
+  cross-origin dev setup; migrations were recorded as `.ts` in dev and `.js` in prod.
 
-- M2 auth/tenancy: no register/login endpoints, no auth middleware, no workspace authorization. The
-  `users`/`sessions`/`workspace_members` tables exist but nothing uses them. Web auth pages are shells and
-  say so.
-- M3+ R2 uploads, Dodo billing, ingestion pipeline, transcription, highlights, editor, publishing:
-  untouched. Env vars are listed in `.env.example` as `[planned]` and are not validated yet.
+## Not built yet
+
+- **Invitations**, password reset, email verification, profile/password change, workspace deletion, ownership
+  transfer. Invitations, reset and verification need Resend (not integrated). Until invitations exist, extra members
+  can only be added directly in the database (the tests do this).
+- Audit log for sensitive actions (`AuditLog` model not created).
+- Session management UI (list/revoke devices); the API revokes sessions but exposes no list endpoint.
+- Plans, quotas and limits on workspaces per user.
+- Projects, R2 uploads, Dodo billing, ingestion pipeline, transcription, highlights, editor, publishing (phases 3+).
 - Socket.IO realtime: Nginx route reserved, no server code.
 - Sentry: backend init + scrubbing implemented but **untested with a real DSN**; web has no Sentry yet.
-- `packages/api-contracts`, `packages/validation`, most `docs/*.md` from the spec layout are not created.
-- Queue consumers/workers: only publishing + topology exist. Retry/dead-letter routing is declared, but no
-  consumer applies it yet.
-- Playwright and integration/failure tests: not set up.
+- `packages/api-contracts`, `packages/validation`, and the remaining `docs/*.md` from the spec layout.
+- Queue consumers/workers: only publishing + topology exist.
+- Playwright and failure-injection tests (RabbitMQ/Redis down, etc.).
 
 ## Known limitations / decisions to revisit
 
-- **Docker images**: the API image was built and run against the compose infra (non-root, `ready` 200,
-  clean SIGTERM shutdown, compiled migration runner works). The **web and ai-service images were not
-  built locally** (CI builds them); `docker compose --profile apps up` and Nginx are untested end to end.
-- **Windows**: `next build` standalone output is opt-in (`NEXT_OUTPUT=standalone`, set in the web
-  Dockerfile) because tracing creates symlinks that Windows blocks without Developer Mode.
-- **Dev ports**: 5432 is reserved on this machine; local `.env` uses `POSTGRES_PORT=5436`.
-- **Versions**: TypeScript is pinned to 5.9 (7.x breaks ts-jest/typescript-eslint). Zod 4, Express 5,
-  Sentry SDK 11 and ESLint 10 are the versions `pnpm add` resolved; re-check on upgrades.
-- Rate limiting is Redis-backed and fails open if Redis is down (intentional: never take the API down).
-- The outbox relay runs inside the API process (`OUTBOX_PUBLISHER_ENABLED`). Move it to the
-  scheduler-worker before scaling API replicas heavily; it is multi-process safe (`SKIP LOCKED`).
-- The web dashboard "API connected" indicator calls `GET /api/v1`; it requires the API origin in
-  `CORS_ORIGINS` when the web app and API are on different origins.
-- Not a git repository yet (the parent folder had no `.git`); run `git init` when ready.
+- **Auth cost per request:** every authenticated request does one indexed query (session live and user active)
+  in addition to verifying the JWT. That is what makes revocation immediate; cache it in Redis if it ever shows up in profiles.
+- **Account enumeration:** `register` returns 409 for an existing email (standard UX trade-off). Login and refresh do not leak.
+- **Dev cookies across ports:** web (:3000) and API (:4000) are same-site on localhost so cookies work, and the web app reads
+  `clipo_csrf` from `document.cookie`. In production they share an origin behind Nginx.
+- **Rate limiting** is Redis-backed and fails open if Redis is down. Credential endpoints: 10/min/IP, which also counts
+  successful requests (tight for shared NATs/offices; revisit per-account limits).
+- **Docker:** the web and ai-service images and the full Nginx stack were not built or run locally (CI builds the images).
+- **Windows:** `next build` standalone output is opt-in (`NEXT_OUTPUT=standalone`, set in the web Dockerfile) because
+  tracing creates symlinks that Windows blocks without Developer Mode. Local Postgres uses port 5436 because 5432 is reserved here.
+- **Versions:** TypeScript pinned to 5.9 (7.x breaks ts-jest/typescript-eslint); jose pinned to 5 (CommonJS). Zod 4,
+  Express 5, Sentry SDK 11 and ESLint 10 are what `pnpm add` resolved.
+- The outbox relay runs inside the API process (`OUTBOX_PUBLISHER_ENABLED`); move it to the scheduler worker before scaling out.

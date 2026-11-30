@@ -12,20 +12,25 @@ export { WorkspaceMember } from './workspace-member.model';
 export { Session } from './session.model';
 export { OutboxEvent };
 
-let initialised = false;
+export type AllModels = Models & { OutboxEvent: typeof OutboxEvent };
 
-/** Registers every model and association on the given connection. Idempotent. */
-export function initModels(sequelize: Sequelize): Models & { OutboxEvent: typeof OutboxEvent } {
-  const models = {
+// Model.init() resets a model's associations, so a given connection must be
+// initialised exactly once. Cached per connection; a new connection re-inits and re-associates.
+const registry = new WeakMap<Sequelize, AllModels>();
+
+/** Registers every model and association on the given connection. Idempotent per connection. */
+export function initModels(sequelize: Sequelize): AllModels {
+  const existing = registry.get(sequelize);
+  if (existing) return existing;
+
+  const models: AllModels = {
     User: initUser(sequelize),
     Workspace: initWorkspace(sequelize),
     WorkspaceMember: initWorkspaceMember(sequelize),
     Session: initSession(sequelize),
     OutboxEvent: initOutboxEvent(sequelize),
   };
-  if (!initialised) {
-    associate(models);
-    initialised = true;
-  }
+  associate(models);
+  registry.set(sequelize, models);
   return models;
 }

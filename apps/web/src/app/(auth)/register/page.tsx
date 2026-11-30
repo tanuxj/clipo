@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { EmptyState } from '@/components/ui/empty-state';
+import { RegisterForm } from '@/features/auth/register-form';
 
 export const metadata: Metadata = { title: 'Create account' };
 
@@ -9,11 +9,9 @@ export default function RegisterPage() {
     <div className="space-y-6">
       <div className="space-y-1">
         <h1 className="display text-3xl">Create account</h1>
+        <p className="text-sm text-muted-foreground">We will set up a personal workspace for you.</p>
       </div>
-      <EmptyState
-        title="Registration is not open yet"
-        description="Account creation ships with the authentication milestone. Nothing is collected on this page."
-      />
+      <RegisterForm />
       <p className="text-sm text-muted-foreground">
         Already have an account?{' '}
         <Link href="/login" className="text-foreground underline underline-offset-4">
