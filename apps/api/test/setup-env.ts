@@ -22,4 +22,17 @@ Object.assign(process.env, {
   CORS_ORIGINS: 'http://localhost:3000',
   ACCESS_TOKEN_SECRET: 'test-only-access-token-secret-0123456789abcdef',
   COOKIE_SECURE: 'false',
+  // Real S3-compatible store from docker-compose, with a dedicated bucket.
+  R2_ENDPOINT: process.env.TEST_S3_ENDPOINT ?? `http://localhost:${process.env.S3_PORT ?? '9000'}`,
+  R2_PUBLIC_ENDPOINT: '',
+  R2_REGION: 'us-east-1',
+  R2_BUCKET: 'clipo-test',
+  R2_ACCESS_KEY_ID: process.env.S3_ACCESS_KEY ?? 'clipo',
+  R2_SECRET_ACCESS_KEY: process.env.S3_SECRET_KEY ?? 'clipo-s3-secret',
+  R2_FORCE_PATH_STYLE: 'true',
+  // Small thresholds so tests exercise multipart with ~12 MB buffers.
+  UPLOAD_MULTIPART_THRESHOLD_BYTES: String(6 * 1024 * 1024),
+  UPLOAD_PART_SIZE_BYTES: String(5 * 1024 * 1024),
+  UPLOAD_MAX_BYTES: String(50 * 1024 * 1024),
+  UPLOAD_MAX_ACTIVE_PER_WORKSPACE: '5',
 });

@@ -30,6 +30,20 @@ export default async function globalSetup(): Promise<void> {
     await admin.end();
   }
 
+  // Object storage: the test bucket on the real S3-compatible store.
+  const { parseEnv } = await import('../src/config/env');
+  const { createS3Client } = await import('../src/integrations/storage/s3.storage');
+  const { ensureBucket } = await import('../src/integrations/storage/bucket-setup');
+  const env = parseEnv(process.env);
+  try {
+    await ensureBucket(createS3Client(env), env.R2_BUCKET);
+  } catch (err) {
+    throw new Error(
+      `Cannot reach object storage at ${env.R2_ENDPOINT} for integration tests. Run "pnpm infra:up" first.`,
+      { cause: err },
+    );
+  }
+
   const { createUmzug } = await import('../src/database/migrate');
   const { closeSequelize } = await import('../src/database/sequelize');
   await createUmzug({ silent: true }).up();

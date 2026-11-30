@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '@/lib/api-client';
+import { bindQueryClient } from '@/features/uploads/upload-manager';
 
 export function Providers({ children }: { children: ReactNode }) {
   // One client per browser session; created in state so it is not shared across requests on the server.
@@ -20,6 +21,8 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       }),
   );
+
+  bindQueryClient(client);
 
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }

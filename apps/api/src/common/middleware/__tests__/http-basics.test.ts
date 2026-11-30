@@ -89,6 +89,20 @@ describe('validate middleware', () => {
 });
 
 describe('env validation', () => {
+  const prod = { ...process.env, NODE_ENV: 'production', APP_URL: 'https://app.example.com', CORS_ORIGINS: 'https://app.example.com', COOKIE_SECURE: 'true', ACCESS_TOKEN_SECRET: 'x'.repeat(48) };
+
+  it('requires https for real storage hosts in production, but allows a private service name', () => {
+    expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'https://abc.r2.cloudflarestorage.com' })).not.toThrow();
+    expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'http://s3:9000' })).not.toThrow(); // docker network
+    expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'http://localhost:9000' })).not.toThrow();
+    expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'http://abc.r2.cloudflarestorage.com' })).toThrow(/R2_ENDPOINT/);
+    expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'http://s3:9000', R2_PUBLIC_ENDPOINT: 'http://files.example.com' })).toThrow(/R2_PUBLIC_ENDPOINT/);
+  });
+
+  it('refuses placeholder secrets in production', () => {
+    expect(() => parseEnv({ ...prod, ACCESS_TOKEN_SECRET: 'dev-only-access-token-secret-change-me-0123456789' })).toThrow(/ACCESS_TOKEN_SECRET/);
+  });
+
   it('lists every problem at once', () => {
     try {
       parseEnv({ NODE_ENV: 'test', DATABASE_URL: 'not-a-url' });

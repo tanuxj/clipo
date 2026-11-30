@@ -32,6 +32,7 @@ export function createApiRouter(
         controller: services.workspacesController,
         authenticate: services.authenticate,
         guard: services.workspaceGuard,
+        nested: services.nested,
       }),
     );
   }

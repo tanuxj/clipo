@@ -69,6 +69,27 @@ const schema = z.object({
   /** Defaults to true in production, false elsewhere. */
   COOKIE_SECURE: booleanString.optional(),
 
+  /** S3-compatible object storage: Cloudflare R2 in production, a local S3 store in dev/tests. */
+  R2_ENDPOINT: url(['http', 'https']),
+  /** Endpoint embedded in presigned URLs when browsers reach storage differently than the API does. */
+  R2_PUBLIC_ENDPOINT: z.string().optional().default(''),
+  R2_REGION: z.string().default('auto'),
+  R2_BUCKET: z.string().min(3),
+  R2_ACCESS_KEY_ID: z.string().min(1),
+  R2_SECRET_ACCESS_KEY: z.string().min(1),
+  /** true for MinIO-style stores; R2 uses virtual-hosted style. */
+  R2_FORCE_PATH_STYLE: booleanString.default(false),
+  R2_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+
+  UPLOAD_MAX_BYTES: z.coerce.number().int().min(1).default(5 * 1024 ** 3),
+  /** Files above this size use multipart upload. */
+  UPLOAD_MULTIPART_THRESHOLD_BYTES: z.coerce.number().int().min(1).default(100 * 1024 ** 2),
+  /** S3 requires >= 5 MiB per part (except the last). */
+  UPLOAD_PART_SIZE_BYTES: z.coerce.number().int().min(5 * 1024 ** 2).default(16 * 1024 ** 2),
+  UPLOAD_MAX_ACTIVE_PER_WORKSPACE: z.coerce.number().int().min(1).default(5),
+  UPLOAD_SESSION_TTL_HOURS: z.coerce.number().int().min(1).default(24),
+  UPLOAD_CLEANUP_ENABLED: booleanString.default(true),
+
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15_000),
 
   SENTRY_DSN: z.string().optional().default(''),
@@ -105,6 +126,14 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
     if (!env.APP_URL.startsWith('https://') && !['localhost', '127.0.0.1'].includes(host)) {
       problems.push('APP_URL must use https in production');
     }
+    // Storage over plain http is only acceptable on a private network: localhost or a single-label
+    // Docker/Kubernetes service name such as "s3". Any real domain (R2 included) must use https.
+    const isPrivateHost = (h: string) => h === 'localhost' || h === '127.0.0.1' || !h.includes('.');
+    const insecureStorage = [env.R2_ENDPOINT, env.R2_PUBLIC_ENDPOINT].filter(Boolean).filter((u) => {
+      const parsed = new URL(u);
+      return parsed.protocol !== 'https:' && !isPrivateHost(parsed.hostname);
+    });
+    if (insecureStorage.length) problems.push('R2_ENDPOINT / R2_PUBLIC_ENDPOINT must use https in production');
     if (env.COOKIE_SECURE === false) problems.push('COOKIE_SECURE must not be false in production');
     if (/change-me|dev-only/i.test(env.ACCESS_TOKEN_SECRET)) {
       problems.push('ACCESS_TOKEN_SECRET still contains a placeholder value');

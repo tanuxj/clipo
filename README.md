@@ -5,7 +5,7 @@ Full product and engineering spec: [`ai_video_repurposing_saas_complete_spec.md`
 
 ## Status
 
-**Phase 1 (foundation)** and **Phase 2 (auth and workspaces)** are done. Uploads, billing and the AI pipeline
+**Phases 1-3 are done** (foundation, auth and workspaces, projects and uploads). Billing and the AI pipeline
 are not built yet; see [`int.md`](./int.md) for what is and isn't done, and [`docs/API.md`](./docs/API.md) for the API.
 
 | Area | State |
@@ -14,8 +14,10 @@ are not built yet; see [`int.md`](./int.md) for what is and isn't done, and [`do
 | Database | PostgreSQL + Sequelize + Umzug migrations (`users`, `workspaces`, `workspace_members`, `sessions`, `outbox_events`) |
 | Queue | RabbitMQ topology (per-stage durable queue + retry + dead-letter) and a transactional outbox relay |
 | Cache / rate limit | Redis |
+| Object storage | R2-ready S3 adapter; local dev/tests use an S3-compatible container. **Not yet run against real R2** |
 | AI service (FastAPI) | Skeleton with health endpoints only |
 | Auth and tenancy | Register/login/logout, rotating refresh tokens with theft detection, CSRF, workspaces with roles, cross-tenant isolation tests |
+| Projects and uploads | Projects CRUD, direct-to-bucket uploads (single + multipart, resume, cancel, verification), video library and preview. Docs: [`docs/STORAGE.md`](./docs/STORAGE.md) |
 | Web (Next.js App Router) | Mux-inspired design; working register/login, route guards, dashboard shell, settings with real account + member data |
 | Infra | Docker Compose, Nginx, GitHub Actions CI |
 

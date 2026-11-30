@@ -38,6 +38,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      # Integration tests upload to a real S3-compatible store (same protocol as Cloudflare R2).
+      - name: Start S3-compatible storage
+        run: |
+          docker run -d --name s3 -p 9000:9000 \
+            -e RUSTFS_ACCESS_KEY=clipo -e RUSTFS_SECRET_KEY=clipo-s3-secret -e RUSTFS_ADDRESS=:9000 \
+            rustfs/rustfs:latest /data
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:9000/ && exit 0; sleep 1; done
+          echo "storage did not start"; docker logs s3; exit 1
       - run: pnpm test
       - run: pnpm build
 

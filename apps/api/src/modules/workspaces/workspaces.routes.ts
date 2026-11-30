@@ -14,8 +14,10 @@ export function createWorkspacesRouter(deps: {
   controller: WorkspacesController;
   authenticate: RequestHandler;
   guard: (minimumRole: WorkspaceRole) => RequestHandler;
+  /** Feature routers mounted under /:workspaceId (each performs its own validation and role guard). */
+  nested?: { projects: Router; videos: Router; uploads: Router };
 }): Router {
-  const { controller: c, authenticate, guard } = deps;
+  const { controller: c, authenticate, guard, nested } = deps;
   const router = Router();
 
   router.use(authenticate);
@@ -50,6 +52,12 @@ export function createWorkspacesRouter(deps: {
     guard('VIEWER'),
     c.removeMember,
   );
+
+  if (nested) {
+    router.use('/:workspaceId/projects', nested.projects);
+    router.use('/:workspaceId/videos', nested.videos);
+    router.use('/:workspaceId/uploads', nested.uploads);
+  }
 
   return router;
 }

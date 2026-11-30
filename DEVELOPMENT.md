@@ -9,8 +9,9 @@ Node 22 (`.nvmrc`), pnpm 8.15.4 (`corepack enable`), Docker, Python 3.12 for the
 ```bash
 cp .env.example .env
 pnpm install
-pnpm infra:up
+pnpm infra:up          # postgres, redis, rabbitmq and an S3-compatible store
 pnpm db:migrate
+pnpm storage:setup     # create the dev bucket + CORS (re-run if the web origin changes)
 ```
 
 If a default port is taken or reserved (Windows often reserves 5432), set `POSTGRES_PORT` in `.env` and
@@ -24,10 +25,14 @@ update `DATABASE_URL` to match. Same for `REDIS_PORT` and `RABBITMQ_PORT`.
 | `pnpm dev:web` | Next.js dev server |
 | `pnpm typecheck` / `pnpm lint` / `pnpm test` / `pnpm build` | Same checks CI runs |
 | `pnpm db:migrate` / `db:migrate:down` / `db:status` | Apply, revert one, or list migrations |
-| `pnpm infra:up` / `infra:down` | Start/stop Postgres, Redis, RabbitMQ |
+| `pnpm infra:up` / `infra:down` | Start/stop Postgres, Redis, RabbitMQ, S3 store |
+| `pnpm storage:setup` | Create the bucket if missing and apply CORS + multipart cleanup rules |
 
-`pnpm test` needs Postgres running (`pnpm infra:up`): it creates and migrates a dedicated `clipo_test` database
-and runs the API integration tests against it. It never touches your dev database.
+`pnpm test` needs `pnpm infra:up`: it creates and migrates a dedicated `clipo_test` database and uses a separate
+`clipo-test` bucket on the real S3-compatible store. It never touches your dev database or bucket.
+
+For browser testing of the multipart path without a 100 MB file, start the API with
+`UPLOAD_MULTIPART_THRESHOLD_BYTES=6291456 UPLOAD_PART_SIZE_BYTES=5242880`.
 
 RabbitMQ management UI: http://localhost:15672 (credentials from `.env`).
 

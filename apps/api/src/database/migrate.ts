@@ -1,4 +1,5 @@
 /* Migration CLI: `up` | `down` | `status`. Controlled by deploys (spec §17) - the API never auto-migrates. */
+import { randomBytes } from 'node:crypto';
 import type { QueryInterface } from 'sequelize';
 import { SequelizeStorage, Umzug } from 'umzug';
 import { getEnv } from '../config/env';
@@ -11,6 +12,26 @@ type MigrationModule = {
   up: (qi: QueryInterface) => Promise<void>;
   down: (qi: QueryInterface) => Promise<void>;
 };
+
+/**
+ * Migrations only need the database. The shared config schema also requires settings for
+ * Redis, RabbitMQ, storage and auth, which a release job or CI step may not have. Real values
+ * always win (`??=`); these inert placeholders only satisfy validation for settings this
+ * process never reads. The `.invalid` TLD can never resolve, so nothing can connect by accident.
+ */
+function fillUnusedSettings(): void {
+  const placeholders: Record<string, string> = {
+    APP_URL: 'https://migrate.invalid',
+    REDIS_URL: 'redis://migrate.invalid:6379',
+    RABBITMQ_URL: 'amqp://migrate.invalid:5672',
+    ACCESS_TOKEN_SECRET: randomBytes(36).toString('base64url'),
+    R2_ENDPOINT: 'https://migrate.invalid',
+    R2_BUCKET: 'migrate-unused',
+    R2_ACCESS_KEY_ID: 'migrate-unused',
+    R2_SECRET_ACCESS_KEY: 'migrate-unused',
+  };
+  for (const [key, value] of Object.entries(placeholders)) process.env[key] ??= value;
+}
 
 export function createUmzug(options: { silent?: boolean } = {}) {
   const sequelize = getSequelize();
@@ -36,6 +57,7 @@ export function createUmzug(options: { silent?: boolean } = {}) {
 
 async function main(): Promise<void> {
   const command = process.argv[2] ?? 'status';
+  fillUnusedSettings();
   getEnv(); // validate early with a readable error
   const sequelize = getSequelize();
   await sequelize.authenticate();

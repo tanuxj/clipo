@@ -24,7 +24,11 @@ async function main(): Promise<void> {
   await connectRedis();
   await connectRabbit();
 
+  const services = buildServices(env, sequelize, models);
+
   const health = new HealthService([
+    // HEAD on a key that does not exist: 404 is fine (null), a thrown error means storage is unreachable.
+    { name: 'storage', check: async () => void (await services.storage.getObjectMetadata('.healthcheck')) },
     { name: 'postgres', check: async () => void (await sequelize.query('SELECT 1')) },
     { name: 'redis', check: async () => void (await getRedis().ping()) },
     {
@@ -37,7 +41,7 @@ async function main(): Promise<void> {
 
   const app = createApp(env, {
     health,
-    services: buildServices(env, sequelize, models),
+    services,
     rateLimiter: createRateLimiter(
       { windowMs: env.RATE_LIMIT_WINDOW_MS, limit: env.RATE_LIMIT_MAX, prefix: 'global' },
       getRedis(),
@@ -48,6 +52,8 @@ async function main(): Promise<void> {
 
   const outbox = new OutboxPublisher(sequelize, env.OUTBOX_POLL_INTERVAL_MS);
   if (env.OUTBOX_PUBLISHER_ENABLED) outbox.start();
+
+  if (env.UPLOAD_CLEANUP_ENABLED) services.uploadCleanup.start(10 * 60_000);
 
   const server: Server = app.listen(env.API_PORT, env.API_HOST, () => {
     logger.info({ port: env.API_PORT, host: env.API_HOST, env: env.NODE_ENV }, 'api listening');
@@ -71,6 +77,7 @@ async function main(): Promise<void> {
     try {
       await new Promise<void>((resolve) => server.close(() => resolve())); // stop accepting, drain in-flight
       await outbox.stop();
+      await services.uploadCleanup.stop();
       await closeRabbit();
       await closeRedis();
       await closeSequelize();

@@ -64,4 +64,36 @@ role are always loaded server-side for the authenticated user.
 | `PATCH /workspaces/:workspaceId/members/:userId` | ADMIN | `{ role: ADMIN|EDITOR|VIEWER }`. Never `OWNER`. You can't change your own role or the owner's. An ADMIN can't grant ADMIN or alter another ADMIN. |
 | `DELETE /workspaces/:workspaceId/members/:userId` | VIEWER | Any member may leave (`userId` = self). Removing others needs a strictly higher rank. The owner can never be removed. |
 
+### Projects (`/workspaces/:workspaceId/projects`)
+
+| Method & path | Min role | Notes |
+| --- | --- | --- |
+| `GET /projects?page&pageSize&q` | VIEWER | Paginated (`pageSize` 1-100, default 20). `q` is a case-insensitive name search; `%` and `_` match literally. Each project has `videoCount` (uploaded videos only). |
+| `POST /projects` | EDITOR | `{ name, description? }` |
+| `GET /projects/:projectId` | VIEWER | `404` if it is not in this workspace. |
+| `PATCH /projects/:projectId` | EDITOR | `{ name?, description? }` (empty description clears it). |
+| `DELETE /projects/:projectId` | ADMIN | Deletes the project, its videos and every stored object. `503` if storage is unavailable, with nothing changed. |
+
+### Videos (`/workspaces/:workspaceId/videos`)
+
+| Method & path | Min role | Notes |
+| --- | --- | --- |
+| `GET /videos?page&pageSize&projectId&status&q` | VIEWER | `status`: `UPLOADING`, `UPLOADED`, `FAILED`, `CANCELLED`. |
+| `GET /videos/:videoId` | VIEWER | |
+| `GET /videos/:videoId/download-url?inline=true` | VIEWER | `{ url, expiresInSeconds }`: a short-lived signed URL. `409 VIDEO_NOT_READY` unless `UPLOADED`. |
+| `DELETE /videos/:videoId` | EDITOR | Cancels an in-progress upload, deletes the stored object, then the row. |
+
+### Uploads (`/workspaces/:workspaceId/uploads`) - all require EDITOR
+
+See `docs/STORAGE.md` for the full flow.
+
+| Method & path | Notes |
+| --- | --- |
+| `POST /uploads` | `{ projectId, fileName, sizeBytes, contentType? }` -> `201` upload session (`mode` `SINGLE` or `MULTIPART`, `partSize`, `partCount`, `expiresAt`). Errors: `422 UNSUPPORTED_FILE_TYPE`, `422 FILE_TOO_SMALL`, `413 FILE_TOO_LARGE`, `429 TOO_MANY_UPLOADS`, `404` unknown project. Allowed: mp4, mov, m4v, mkv, webm. |
+| `GET /uploads?projectId` | In-progress uploads (used to offer "resume"). |
+| `GET /uploads/:uploadId` | Session plus `uploadedParts` already stored. |
+| `POST /uploads/:uploadId/urls` | `{ partNumbers? }` (1-100, required for multipart) -> presigned URL(s) and the headers the browser must send. `409` if not in progress, `410 UPLOAD_EXPIRED`. |
+| `POST /uploads/:uploadId/complete` | Verifies size and file signature. `200` video; `422 UPLOAD_INCOMPLETE` (missing/wrong-size parts, retryable); `409 UPLOAD_NOT_FOUND` (bytes not there yet, retryable); `422 UPLOAD_REJECTED` (terminal: the object is deleted). Idempotent. |
+| `POST /uploads/:uploadId/abort` | `204`. Idempotent. |
+
 Not built yet: invitations, password reset, email verification, profile edits, workspace deletion, ownership transfer.

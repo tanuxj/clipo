@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { useLogout, useSession } from '@/features/auth/use-auth';
+import { UploadTray } from '@/features/uploads/upload-tray';
 import { useActiveWorkspace } from '@/features/workspaces/use-workspaces';
 import { useApiStatus } from '@/hooks/use-api-status';
 import { cn } from '@/lib/utils';
@@ -129,6 +130,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           </Button>
         </header>
         <main className="p-6 sm:p-10">{children}</main>
+        <UploadTray />
       </div>
     </div>
   );

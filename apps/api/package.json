@@ -17,9 +17,12 @@
     "db:migrate": "tsx src/database/migrate.ts up",
     "db:migrate:down": "tsx src/database/migrate.ts down",
     "db:status": "tsx src/database/migrate.ts status",
+    "storage:setup": "tsx src/integrations/storage/setup-bucket.ts",
     "db:migrate:prod": "node dist/database/migrate.js up"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0",
+    "@aws-sdk/s3-request-presigner": "^3.1181.0",
     "@clipo/shared-types": "workspace:^",
     "@node-rs/argon2": "^2.2.2",
     "@sentry/node": "^11.21.0",

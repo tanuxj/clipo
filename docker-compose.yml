@@ -60,6 +60,21 @@ services:
       timeout: 5s
       retries: 10
 
+  # S3-compatible object store for local dev/tests (MinIO stopped publishing images).
+  # Production uses Cloudflare R2; only endpoint and credentials differ.
+  s3:
+    image: rustfs/rustfs:latest
+    <<: *restart
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-clipo}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-clipo-s3-secret}
+      RUSTFS_ADDRESS: ":9000"
+    ports:
+      - "127.0.0.1:${S3_PORT:-9000}:9000"
+    volumes:
+      - s3_data:/data
+
   # One-shot: applies migrations, then exits. Deploys run this before starting `api`.
   migrate:
     profiles: [apps]
@@ -78,6 +93,15 @@ services:
       REDIS_URL: redis://redis:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-clipo}:${RABBITMQ_PASSWORD:-clipo}@rabbitmq:5672
       SENTRY_DSN: ${SENTRY_API_DSN:-}
+      # Storage: defaults target the local s3 container. For real R2 set all R2_* in .env and
+      # override COMPOSE_R2_ENDPOINT to your https endpoint.
+      R2_ENDPOINT: ${COMPOSE_R2_ENDPOINT:-http://s3:9000}
+      R2_PUBLIC_ENDPOINT: ${R2_PUBLIC_ENDPOINT:-http://localhost:9000}
+      R2_REGION: ${R2_REGION:-us-east-1}
+      R2_BUCKET: ${R2_BUCKET:-clipo-dev}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-clipo}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-clipo-s3-secret}
+      R2_FORCE_PATH_STYLE: ${R2_FORCE_PATH_STYLE:-true}
     depends_on:
       postgres:
         condition: service_healthy
@@ -99,6 +123,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      s3:
+        condition: service_started
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -161,3 +187,4 @@ volumes:
   postgres_data:
   redis_data:
   rabbitmq_data:
+  s3_data:
