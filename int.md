@@ -1,6 +1,6 @@
 # int.md – implementation notes, gaps and test status
 
-Last updated: 2026-11-30 (Milestone 1 – Foundation)
+Last updated: 2026-11-30 (Phase 2 – auth and workspaces)
 
 ## Implemented and verified
 
@@ -10,7 +10,7 @@ Last updated: 2026-11-30 (Milestone 1 – Foundation)
 - The API Docker image was built and run (non-root, clean SIGTERM shutdown, compiled migration runner).
 
 **Phase 2 - auth and workspaces (2026-11-30)**
-- Jest: 54 tests, including 31 integration tests against a real `clipo_test` Postgres database: registration,
+- Jest: 54 tests, including 37 integration tests against a real `clipo_test` Postgres database: registration,
   login, generic credential errors, disabled accounts, CSRF, logout revocation, refresh rotation, replay
   inside/outside the grace window (family revocation), cross-workspace access (404 not 403), role hierarchy,
   member removal, owner protection.
