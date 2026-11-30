@@ -1,0 +1,40 @@
+{
+  "name": "@clipo/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Clipo web app (Next.js App Router)",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "echo \"no web unit tests yet (Playwright e2e arrives with the upload flow)\""
+  },
+  "dependencies": {
+    "@clipo/shared-types": "workspace:^",
+    "@hookform/resolvers": "^7.0.10",
+    "@radix-ui/react-slot": "^1.5.0",
+    "@tanstack/react-query": "^5.108.4",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.84.0",
+    "next": "15",
+    "react": "19",
+    "react-dom": "19",
+    "react-hook-form": "^7.92.0",
+    "tailwind-merge": "^3.7.1",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@clipo/config": "workspace:^",
+    "@types/node": "22",
+    "@types/react": "19",
+    "@types/react-dom": "19",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.34",
+    "tailwindcss": "3",
+    "tailwindcss-animate": "^1.0.7",
+    "typescript": "~5.9.3"
+  }
+}

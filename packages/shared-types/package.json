@@ -1,0 +1,20 @@
+{
+  "name": "@clipo/shared-types",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Constants and types shared between the web app and the API",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"no tests in shared-types\""
+  },
+  "devDependencies": {
+    "@clipo/config": "workspace:^",
+    "typescript": "~5.9.3"
+  }
+}

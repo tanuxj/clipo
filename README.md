@@ -1,0 +1,50 @@
+# Clipo
+
+AI video repurposing SaaS: upload a long video, get editable, platform-ready short clips.
+Full product and engineering spec: [`ai_video_repurposing_saas_complete_spec.md`](./ai_video_repurposing_saas_complete_spec.md).
+
+## Status
+
+**Milestone 1 – Foundation** is in place. Everything beyond it (auth, uploads, billing, the AI pipeline) is
+not built yet; see [`int.md`](./int.md) for what is and isn't done.
+
+| Area | State |
+| --- | --- |
+| API (Express 5, TypeScript, Sequelize) | Running: config validation, logging, error envelope, health/readiness, rate limiting, graceful shutdown |
+| Database | PostgreSQL + Sequelize + Umzug migrations (`users`, `workspaces`, `workspace_members`, `sessions`, `outbox_events`) |
+| Queue | RabbitMQ topology (per-stage durable queue + retry + dead-letter) and a transactional outbox relay |
+| Cache / rate limit | Redis |
+| AI service (FastAPI) | Skeleton with health endpoints only |
+| Web (Next.js App Router) | Shell: marketing page, auth pages (no backend yet), dashboard layout with honest empty states |
+| Infra | Docker Compose, Nginx, GitHub Actions CI |
+
+## Layout
+
+```
+apps/api          Express API (modules/, database/, common/, config/)
+apps/web          Next.js app
+apps/ai-service   FastAPI service + workers (pipelines arrive in later milestones)
+packages/         shared-types (contracts), config (tsconfig base)
+infrastructure/   nginx, docker, monitoring, scripts
+docs/             architecture and database notes
+```
+
+## Quick start
+
+Requirements: Node 22, pnpm 8.15, Docker.
+
+```bash
+cp .env.example .env          # then adjust if a port is taken
+pnpm install
+pnpm infra:up                 # postgres, redis, rabbitmq
+pnpm db:migrate
+pnpm dev:api                  # http://localhost:4000/health/ready
+pnpm dev:web                  # http://localhost:3000
+```
+
+More detail in [`DEVELOPMENT.md`](./DEVELOPMENT.md).
+
+## Non-negotiables (from the spec)
+
+PostgreSQL + Sequelize only (no Prisma), Dodo Payments only, RabbitMQ for background work, no heavy
+processing in HTTP handlers, no fake data or fake progress in the UI.

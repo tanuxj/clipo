@@ -1,0 +1,6 @@
+node_modules
+dist
+.next
+coverage
+pnpm-lock.yaml
+ai_video_repurposing_saas_complete_spec.md

@@ -1,0 +1,10 @@
+{
+  "extends": "@clipo/config/tsconfig.node.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    "declarationMap": false
+  },
+  "include": ["src"]
+}

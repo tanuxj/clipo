@@ -1,0 +1,82 @@
+/**
+ * Contracts shared by every TypeScript app. Keep this package dependency-free.
+ * Python workers mirror these values in apps/ai-service/app/core/constants.py.
+ */
+
+// ---- Processing job state machine (spec §4) --------------------------------
+export const JOB_STATUSES = [
+  'PENDING',
+  'QUEUED',
+  'PROCESSING',
+  'RETRYING',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
+/** Allowed transitions. Anything not listed is illegal. */
+export const JOB_TRANSITIONS: Readonly<Record<JobStatus, readonly JobStatus[]>> = {
+  PENDING: ['QUEUED', 'CANCELLED'],
+  QUEUED: ['PROCESSING', 'CANCELLED'],
+  PROCESSING: ['COMPLETED', 'RETRYING', 'FAILED', 'CANCELLED'],
+  RETRYING: ['QUEUED', 'FAILED', 'CANCELLED'],
+  COMPLETED: [],
+  FAILED: [],
+  CANCELLED: [],
+};
+
+export function canTransition(from: JobStatus, to: JobStatus): boolean {
+  return JOB_TRANSITIONS[from].includes(to);
+}
+
+// ---- Queue stages (spec §15) ------------------------------------------------
+export const QUEUE_STAGES = [
+  'ingestion',
+  'metadata',
+  'audio',
+  'transcription',
+  'scenes',
+  'frames',
+  'visual-analysis',
+  'highlights',
+  'clip-generation',
+  'rendering',
+  'thumbnails',
+  'publishing',
+  'scheduled-publishing',
+  'cleanup',
+] as const;
+export type QueueStage = (typeof QUEUE_STAGES)[number];
+
+// ---- Tenancy ---------------------------------------------------------------
+export const WORKSPACE_ROLES = ['OWNER', 'ADMIN', 'EDITOR', 'VIEWER'] as const;
+export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
+
+// ---- Media ------------------------------------------------------------------
+export const ASPECT_RATIOS = {
+  '9:16': { width: 1080, height: 1920 },
+  '1:1': { width: 1080, height: 1080 },
+  '16:9': { width: 1920, height: 1080 },
+} as const;
+export type AspectRatio = keyof typeof ASPECT_RATIOS;
+
+// ---- API envelope -----------------------------------------------------------
+export interface ApiErrorBody {
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+    requestId?: string;
+  };
+}
+
+export interface ApiSuccessBody<T> {
+  data: T;
+  meta?: Record<string, unknown>;
+}
+
+export interface ReadinessReport {
+  status: 'ok' | 'degraded';
+  checks: Record<string, { status: 'ok' | 'fail'; latencyMs: number; error?: string }>;
+}
