@@ -11,7 +11,7 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col items-start justify-center gap-4 px-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Something went wrong</h1>
+      <h1 className="display text-3xl">Something went wrong</h1>
       <p className="text-sm text-muted-foreground">
         An unexpected error occurred. You can try again, and if it keeps happening let us know.
         {error.digest ? ` Reference: ${error.digest}` : ''}

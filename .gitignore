@@ -34,3 +34,6 @@ Thumbs.db
 # local media / scratch
 tmp/
 *.log
+
+# local design references (third-party screenshots)
+design-refs/

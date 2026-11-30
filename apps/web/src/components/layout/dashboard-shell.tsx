@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useApiStatus } from '@/hooks/use-api-status';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/stores/ui-store';
+import { Wordmark } from './wordmark';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard' },
@@ -19,14 +20,14 @@ const NAV = [
 
 function ApiStatus() {
   const { isPending, isError } = useApiStatus();
-  const label = isPending ? 'Checking API…' : isError ? 'API unreachable' : 'API connected';
+  const text = isPending ? 'Checking API' : isError ? 'API unreachable' : 'API connected';
   return (
-    <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+    <p className="label flex items-center gap-2 text-muted-foreground" role="status">
       <span
         aria-hidden
-        className={cn('h-2 w-2 rounded-full', isPending ? 'bg-muted-foreground/40' : isError ? 'bg-destructive' : 'bg-emerald-600')}
+        className={cn('h-2 w-2 rounded-full', isPending ? 'bg-muted-foreground/40' : isError ? 'bg-destructive' : 'bg-success')}
       />
-      {label}
+      {text}
     </p>
   );
 }
@@ -36,25 +37,25 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const { sidebarOpen, setSidebarOpen, toggleSidebar } = useUiStore();
 
   return (
-    <div className="min-h-screen md:grid md:grid-cols-[220px_1fr]">
+    <div className="min-h-screen md:grid md:grid-cols-[240px_1fr]">
       {sidebarOpen && (
         <button
           aria-label="Close menu"
-          className="fixed inset-0 z-30 bg-foreground/30 md:hidden"
+          className="fixed inset-0 z-30 bg-ink/40 md:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-[220px] flex-col border-r bg-background p-4 transition-transform md:static md:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex w-[240px] flex-col border-r border-line bg-surface transition-transform md:static md:translate-x-0',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        <Link href="/dashboard" className="mb-6 text-base font-semibold tracking-tight">
-          Clipo
-        </Link>
-        <nav className="flex flex-1 flex-col gap-0.5" aria-label="Main">
+        <div className="hairline-b flex h-16 items-center px-5">
+          <Wordmark href="/dashboard" />
+        </div>
+        <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Main">
           {NAV.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
@@ -64,8 +65,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                 onClick={() => setSidebarOpen(false)}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'rounded-md px-3 py-2 text-sm transition-colors hover:bg-muted',
-                  active && 'bg-muted font-medium',
+                  'label rounded-full px-4 py-2.5 transition-colors',
+                  active ? 'bg-ink text-ink-foreground' : 'hover:bg-muted',
                 )}
               >
                 {item.label}
@@ -73,16 +74,18 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-        <ApiStatus />
+        <div className="border-t border-line p-5">
+          <ApiStatus />
+        </div>
       </aside>
 
       <div className="min-w-0">
-        <header className="flex h-14 items-center border-b px-4 md:hidden">
+        <header className="hairline-b flex h-16 items-center px-3 md:hidden">
           <Button variant="ghost" size="icon" aria-label="Toggle menu" onClick={toggleSidebar}>
             {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
         </header>
-        <main className="p-4 sm:p-8">{children}</main>
+        <main className="p-6 sm:p-10">{children}</main>
       </div>
     </div>
   );

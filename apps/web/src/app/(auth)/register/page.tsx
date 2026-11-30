@@ -8,7 +8,7 @@ export default function RegisterPage() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Create account</h1>
+        <h1 className="display text-3xl">Create account</h1>
       </div>
       <EmptyState
         title="Registration is not open yet"

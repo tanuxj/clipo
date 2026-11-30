@@ -2,28 +2,46 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Restrained warm-neutral palette with a single ember accent. HSL channel values. */
+/*
+ * Design language: warm grey-green canvas, black ink, hairline grid, orange primary,
+ * yellow accent, wide uppercase display type and small uppercase mono labels.
+ * HSL channel values so Tailwind can apply alpha.
+ */
 @layer base {
   :root {
-    --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-      sans-serif;
+    /* Font variables (--font-body/-display/-mono) are injected by next/font in app/layout.tsx. */
+    --background: 66 9% 88%;
+    --surface: 70 14% 96%;
+    --foreground: 0 0% 7%;
+    --muted: 66 8% 82%;
+    --muted-foreground: 60 3% 32%;
+    --line: 60 3% 52%;
+    --border: 60 4% 62%;
+    --input: 60 3% 52%;
+    --ring: 24 100% 50%;
+    --primary: 24 100% 50%;
+    --primary-foreground: 0 0% 7%;
+    --accent: 43 100% 50%;
+    --accent-foreground: 0 0% 7%;
+    --ink: 0 0% 7%;
+    --ink-foreground: 66 9% 92%;
+    --destructive: 0 72% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 60% 28%;
+    --radius: 0.75rem;
+  }
 
-    --background: 40 25% 98%;
-    --foreground: 24 12% 10%;
-    --muted: 40 14% 94%;
-    --muted-foreground: 24 6% 38%;
-    --secondary: 40 14% 94%;
-    --secondary-foreground: 24 12% 10%;
-    --border: 36 10% 88%;
-    --input: 36 10% 84%;
-    --ring: 24 12% 10%;
-    --primary: 24 12% 10%;
-    --primary-foreground: 40 25% 98%;
-    --accent: 16 76% 44%;
-    --accent-foreground: 40 25% 98%;
-    --destructive: 0 70% 42%;
-    --destructive-foreground: 40 25% 98%;
-    --radius: 0.5rem;
+  .dark {
+    --background: 60 4% 8%;
+    --surface: 60 3% 12%;
+    --foreground: 66 9% 90%;
+    --muted: 60 3% 16%;
+    --muted-foreground: 60 4% 62%;
+    --line: 60 3% 28%;
+    --border: 60 3% 26%;
+    --input: 60 3% 30%;
+    --ink: 66 9% 90%;
+    --ink-foreground: 0 0% 7%;
   }
 
   * {
@@ -32,11 +50,41 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: var(--font-sans);
+    font-family: var(--font-body), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
   }
 
   :focus-visible {
     @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+@layer components {
+  /* Wide, uppercase headline. */
+  .display {
+    font-family: var(--font-display), var(--font-body), ui-sans-serif, system-ui, sans-serif;
+    font-stretch: 112%;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    line-height: 0.98;
+    text-transform: uppercase;
+  }
+
+  /* Small uppercase mono label (nav, buttons, table heads). */
+  .label {
+    font-family: var(--font-mono), ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* The signature hairline frame: page content sits between two vertical rules. */
+  .frame {
+    @apply mx-auto w-full max-w-[1328px] border-x border-line;
+  }
+
+  .hairline-b {
+    @apply border-b border-line;
   }
 }
 

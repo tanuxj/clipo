@@ -8,7 +8,7 @@ export default function LoginPage() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Log in</h1>
+        <h1 className="display text-3xl">Log in</h1>
         <p className="text-sm text-muted-foreground">Welcome back.</p>
       </div>
       <LoginForm />
