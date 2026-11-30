@@ -13,6 +13,12 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
           </div>
           <div className="flex-1" />
           <Link
+            href="/pricing"
+            className="label flex items-center border-l border-line px-6 transition-colors hover:bg-muted"
+          >
+            Pricing
+          </Link>
+          <Link
             href="/login"
             className="label flex items-center border-l border-line px-6 transition-colors hover:bg-muted"
           >

@@ -26,6 +26,13 @@ async function main(): Promise<void> {
 
   const services = buildServices(env, sequelize, models);
 
+  const planSync = await services.syncPlans();
+  if (!services.billingConfigured) {
+    logger.warn('billing is not configured (no Dodo credentials): nobody can subscribe, so paid features stay locked');
+  } else if (planSync.configured < 6) {
+    logger.warn({ configured: planSync.configured }, 'some plan products are not configured; those plans cannot be purchased');
+  }
+
   const health = new HealthService([
     // HEAD on a key that does not exist: 404 is fine (null), a thrown error means storage is unreachable.
     { name: 'storage', check: async () => void (await services.storage.getObjectMetadata('.healthcheck')) },

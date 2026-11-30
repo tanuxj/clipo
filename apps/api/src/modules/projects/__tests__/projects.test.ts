@@ -7,6 +7,7 @@ import {
   createProject,
   fakeVideo,
   models,
+  grantPlan,
   TestClient,
   uploadVideo,
   wsPath,
@@ -36,6 +37,7 @@ async function team(roles: WorkspaceRole[]) {
 describe('project CRUD', () => {
   it('creates, reads, updates and lists a project', async () => {
     const a = await TestClient.register(app);
+    await grantPlan(a.workspaceId);
     const created = await a.post(wsPath(a, '/projects'), { name: '  Podcast ep 12  ', description: 'Raw interview' });
     expect(created.status).toBe(201);
     expect(created.body.data).toMatchObject({

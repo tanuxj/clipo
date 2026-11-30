@@ -24,7 +24,7 @@ export default tseslint.config(
   },
   {
     // CLI entrypoints may print to stdout.
-    files: ['apps/api/src/database/migrate.ts', 'apps/api/src/integrations/storage/setup-bucket.ts', 'apps/api/test/**'],
+    files: ['apps/api/src/database/migrate.ts', 'apps/api/src/integrations/storage/setup-bucket.ts', 'apps/api/src/modules/billing/billing-check.ts', 'apps/api/test/**'],
     rules: { 'no-console': 'off' },
   },
 );

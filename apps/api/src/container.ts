@@ -23,6 +23,17 @@ import { VideosController } from './modules/videos/videos.controller';
 import { VideosRepository } from './modules/videos/videos.repository';
 import { createVideosRouter } from './modules/videos/videos.routes';
 import { VideosService } from './modules/videos/videos.service';
+import { createPaymentProvider } from './integrations/payments';
+import { AuditService } from './modules/audit/audit.service';
+import { BillingController, createWebhookHandler } from './modules/billing/billing.controller';
+import { BillingRepository } from './modules/billing/billing.repository';
+import { createBillingRouter, createPublicBillingRouter } from './modules/billing/billing.routes';
+import { BillingService } from './modules/billing/billing.service';
+import { EntitlementsService } from './modules/billing/entitlements.service';
+import { SubscriptionSyncService } from './modules/billing/subscription-sync.service';
+import { syncPlanProducts } from './modules/billing/sync-plans';
+import { UsageService } from './modules/billing/usage.service';
+import { WebhookService } from './modules/billing/webhook.service';
 import { UsersRepository } from './modules/users/users.repository';
 import { WorkspacesController } from './modules/workspaces/workspaces.controller';
 import { WorkspacesRepository } from './modules/workspaces/workspaces.repository';
@@ -35,7 +46,16 @@ export interface Services {
   workspaceGuard: (minimumRole: WorkspaceRole) => RequestHandler;
   storage: StorageProvider;
   /** Routers nested under /workspaces/:workspaceId. */
-  nested: { projects: Router; videos: Router; uploads: Router };
+  nested: { projects: Router; videos: Router; uploads: Router; billing: Router };
+  /** Public routes that need no session (the plan catalogue). */
+  publicBilling: Router;
+  /** POST /webhooks/dodo, mounted with a raw body parser. */
+  webhookHandler: RequestHandler;
+  entitlements: EntitlementsService;
+  usage: UsageService;
+  /** Copies configured provider product ids into plan_prices. */
+  syncPlans: () => Promise<{ configured: number; changed: number }>;
+  billingConfigured: boolean;
   uploadCleanup: UploadCleanupService;
 }
 
@@ -59,7 +79,25 @@ export function buildServices(
   const lifecycle = new UploadLifecycle(videosRepo, storage);
   const workspaceGuard = createWorkspaceGuard(workspaces);
 
-  const projectsService = new ProjectsService(projectsRepo, videosRepo, storage, lifecycle);
+  const billingRepo = new BillingRepository(sequelize);
+  const entitlements = new EntitlementsService(billingRepo, sequelize);
+  const usage = new UsageService(sequelize, entitlements);
+  const audit = new AuditService(models.AuditLog);
+  const provider = createPaymentProvider(env);
+  const subscriptionSync = new SubscriptionSyncService(sequelize, billingRepo);
+  const billingService = new BillingService({
+    env,
+    billing: billingRepo,
+    entitlements,
+    usage,
+    sync: subscriptionSync,
+    users,
+    audit,
+    provider,
+  });
+  const billingController = new BillingController(billingService);
+
+  const projectsService = new ProjectsService(projectsRepo, videosRepo, storage, lifecycle, entitlements);
   const videosService = new VideosService(videosRepo, storage, lifecycle, env.R2_SIGNED_URL_TTL_SECONDS);
   const uploadsService = new UploadsService({
     env,
@@ -68,6 +106,7 @@ export function buildServices(
     projects: projectsRepo,
     storage,
     lifecycle,
+    entitlements,
   });
 
   const authService = new AuthService({ env, sequelize, users, workspaces, sessions, tokens });
@@ -83,7 +122,14 @@ export function buildServices(
       projects: createProjectsRouter({ controller: new ProjectsController(projectsService), guard: workspaceGuard }),
       videos: createVideosRouter({ controller: new VideosController(videosService), guard: workspaceGuard }),
       uploads: createUploadsRouter({ controller: new UploadsController(uploadsService), guard: workspaceGuard }),
+      billing: createBillingRouter({ controller: billingController, guard: workspaceGuard }),
     },
+    publicBilling: createPublicBillingRouter(billingController),
+    webhookHandler: createWebhookHandler(provider ? new WebhookService(sequelize, billingRepo, subscriptionSync, provider) : null),
+    entitlements,
+    usage,
+    syncPlans: () => syncPlanProducts(billingRepo, env),
+    billingConfigured: provider !== null,
     uploadCleanup: new UploadCleanupService(videosRepo, lifecycle),
   };
 }

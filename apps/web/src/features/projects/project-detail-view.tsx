@@ -12,6 +12,7 @@ import { Dropzone } from '@/features/uploads/dropzone';
 import { InterruptedUploads } from '@/features/uploads/interrupted-uploads';
 import { useVideos } from '@/features/videos/use-videos';
 import { VideoList } from '@/features/videos/video-list';
+import { useBillingOverview } from '@/features/billing/use-billing';
 import { useActiveWorkspace } from '@/features/workspaces/use-workspaces';
 import { useDeleteProject, useProject, useUpdateProject } from './use-projects';
 
@@ -54,7 +55,10 @@ export function ProjectDetailView() {
   const videos = useVideos({ page, projectId, pageSize: 10 });
   const remove = useDeleteProject();
 
+  const billing = useBillingOverview();
+  const entitled = billing.data?.entitled ?? true;
   const canEdit = ws ? hasRoleAtLeast(ws.role, 'EDITOR') : false;
+  const canUpload = canEdit && entitled;
   const canDelete = ws ? hasRoleAtLeast(ws.role, 'ADMIN') : false;
 
   if (project.isPending) return <p className="text-sm text-muted-foreground">Loading project…</p>;
@@ -114,7 +118,19 @@ export function ProjectDetailView() {
         {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
       </div>
 
-      {canEdit && ws && (
+      {canEdit && !entitled && (
+        <div className="rounded-lg border border-dashed border-line bg-surface p-6" data-testid="upload-locked">
+          <p className="label">Uploads are paused</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Uploading needs an active plan.{' '}
+            <Link href="/billing" className="text-foreground underline underline-offset-4">
+              See Billing
+            </Link>
+            . Your existing videos below stay available.
+          </p>
+        </div>
+      )}
+      {canUpload && ws && (
         <>
           <Dropzone workspaceId={ws.id} projectId={p.id} projectName={p.name} />
           <InterruptedUploads workspaceId={ws.id} projectId={p.id} projectName={p.name} />

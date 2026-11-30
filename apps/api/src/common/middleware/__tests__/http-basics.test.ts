@@ -89,7 +89,7 @@ describe('validate middleware', () => {
 });
 
 describe('env validation', () => {
-  const prod = { ...process.env, NODE_ENV: 'production', APP_URL: 'https://app.example.com', CORS_ORIGINS: 'https://app.example.com', COOKIE_SECURE: 'true', ACCESS_TOKEN_SECRET: 'x'.repeat(48) };
+  const prod = { ...process.env, NODE_ENV: 'production', APP_URL: 'https://app.example.com', CORS_ORIGINS: 'https://app.example.com', COOKIE_SECURE: 'true', ACCESS_TOKEN_SECRET: 'x'.repeat(48), PAYMENTS_MODE: 'live' };
 
   it('requires https for real storage hosts in production, but allows a private service name', () => {
     expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'https://abc.r2.cloudflarestorage.com' })).not.toThrow();
@@ -97,6 +97,12 @@ describe('env validation', () => {
     expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'http://localhost:9000' })).not.toThrow();
     expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'http://abc.r2.cloudflarestorage.com' })).toThrow(/R2_ENDPOINT/);
     expect(() => parseEnv({ ...prod, R2_ENDPOINT: 'http://s3:9000', R2_PUBLIC_ENDPOINT: 'http://files.example.com' })).toThrow(/R2_PUBLIC_ENDPOINT/);
+  });
+
+  it('never allows the fake payment provider in production, and requires a webhook secret with an API key', () => {
+    expect(() => parseEnv({ ...prod, PAYMENTS_MODE: 'fake' })).toThrow(/PAYMENTS_MODE=fake is not allowed in production/);
+    expect(() => parseEnv({ ...prod, DODO_API_KEY: 'sk_test_x', DODO_WEBHOOK_SECRET: '' })).toThrow(/DODO_WEBHOOK_SECRET/);
+    expect(() => parseEnv({ ...prod, DODO_API_KEY: 'sk_test_x', DODO_WEBHOOK_SECRET: 'whsec_x' })).not.toThrow();
   });
 
   it('refuses placeholder secrets in production', () => {
@@ -119,7 +125,7 @@ describe('env validation', () => {
 
   it('rejects wildcard CORS and non-https APP_URL in production', () => {
     expect(() =>
-      parseEnv({ ...process.env, NODE_ENV: 'production', CORS_ORIGINS: '*', APP_URL: 'http://x.test' }),
+      parseEnv({ ...process.env, NODE_ENV: 'production', PAYMENTS_MODE: 'live', CORS_ORIGINS: '*', APP_URL: 'http://x.test' }),
     ).toThrow(/CORS_ORIGINS[\s\S]*APP_URL/);
   });
 });

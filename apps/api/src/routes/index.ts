@@ -18,6 +18,7 @@ export function createApiRouter(
   });
 
   if (services) {
+    router.use('/billing', services.publicBilling);
     router.use(
       '/auth',
       createAuthRouter({

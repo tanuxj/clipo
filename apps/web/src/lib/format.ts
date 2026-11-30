@@ -24,3 +24,14 @@ export function queryString(params: Record<string, string | number | boolean | u
   const text = search.toString();
   return text ? `?${text}` : '';
 }
+
+/** Formats integer minor units (e.g. cents) in the currency's own precision. */
+export function formatMoney(amountMinor: number, currency: string): string {
+  const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency });
+  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  return formatter.format(amountMinor / 10 ** digits);
+}
+
+export function formatDateTime(iso: string): string {
+  return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+}

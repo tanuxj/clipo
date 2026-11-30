@@ -7,6 +7,7 @@ import { initSession } from './session.model';
 import { initProject } from './project.model';
 import { initSourceVideo } from './source-video.model';
 import { initVideoUpload } from './video-upload.model';
+import { initBillingModels } from './billing.models';
 import { initOutboxEvent, OutboxEvent } from './outbox-event.model';
 
 export { User } from './user.model';
@@ -16,6 +17,7 @@ export { Session } from './session.model';
 export { Project } from './project.model';
 export { SourceVideo } from './source-video.model';
 export { VideoUpload } from './video-upload.model';
+export * from './billing.models';
 export { OutboxEvent };
 
 export type AllModels = Models & { OutboxEvent: typeof OutboxEvent };
@@ -38,6 +40,7 @@ export function initModels(sequelize: Sequelize): AllModels {
     SourceVideo: initSourceVideo(sequelize),
     VideoUpload: initVideoUpload(sequelize),
     OutboxEvent: initOutboxEvent(sequelize),
+    ...initBillingModels(sequelize),
   };
   associate(models);
   registry.set(sequelize, models);

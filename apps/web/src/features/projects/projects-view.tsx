@@ -13,6 +13,7 @@ import { Pager } from '@/components/ui/pager';
 import { ApiError } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useBillingOverview } from '@/features/billing/use-billing';
 import { useActiveWorkspace } from '@/features/workspaces/use-workspaces';
 import { useCreateProject, useProjects } from './use-projects';
 
@@ -68,7 +69,10 @@ export function ProjectsView() {
   const [creating, setCreating] = useState(false);
   const search = useDebouncedValue(q.trim(), 300);
   const projects = useProjects({ page, q: search || undefined });
-  const canCreate = ws ? hasRoleAtLeast(ws.role, 'EDITOR') : false;
+  const billing = useBillingOverview();
+  // The server enforces the plan; the UI just avoids offering what would be refused. Loading counts as allowed.
+  const entitled = billing.data?.entitled ?? true;
+  const canCreate = ws ? hasRoleAtLeast(ws.role, 'EDITOR') && entitled : false;
 
   return (
     <div className="space-y-6">
@@ -101,7 +105,9 @@ export function ProjectsView() {
               ? 'Try a different search.'
               : canCreate
                 ? 'A project groups the videos you want to turn into clips. Create one to start uploading.'
-                : 'Ask an editor in this workspace to create a project.'}
+                : !entitled
+                  ? 'You need an active plan to create projects. See Billing to choose one.'
+                  : 'Ask an editor in this workspace to create a project.'}
           </p>
         </div>
       )}

@@ -102,6 +102,16 @@ services:
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-clipo}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-clipo-s3-secret}
       R2_FORCE_PATH_STYLE: ${R2_FORCE_PATH_STYLE:-true}
+      # Billing (Dodo Payments). Leave empty to run without billing: paid features then stay locked.
+      DODO_API_KEY: ${DODO_API_KEY:-}
+      DODO_WEBHOOK_SECRET: ${DODO_WEBHOOK_SECRET:-}
+      DODO_ENVIRONMENT: ${DODO_ENVIRONMENT:-test_mode}
+      DODO_PRODUCT_BASIC_MONTHLY: ${DODO_PRODUCT_BASIC_MONTHLY:-}
+      DODO_PRODUCT_BASIC_YEARLY: ${DODO_PRODUCT_BASIC_YEARLY:-}
+      DODO_PRODUCT_PRO_MONTHLY: ${DODO_PRODUCT_PRO_MONTHLY:-}
+      DODO_PRODUCT_PRO_YEARLY: ${DODO_PRODUCT_PRO_YEARLY:-}
+      DODO_PRODUCT_AGENCY_MONTHLY: ${DODO_PRODUCT_AGENCY_MONTHLY:-}
+      DODO_PRODUCT_AGENCY_YEARLY: ${DODO_PRODUCT_AGENCY_YEARLY:-}
     depends_on:
       postgres:
         condition: service_healthy

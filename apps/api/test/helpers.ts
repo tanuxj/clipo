@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
+import { QueryTypes } from 'sequelize';
 import request from 'supertest';
 import type { AuthSessionDto, SourceVideoDto, UploadSessionDto, UploadUrlsDto } from '@clipo/shared-types';
 import { createApp } from '../src/app';
@@ -9,8 +10,8 @@ import { initModels } from '../src/database/models';
 import { closeSequelize, getSequelize } from '../src/database/sequelize';
 import { HealthService } from '../src/modules/health/health.service';
 
-export function buildTestApp(): Express {
-  const env = getEnv();
+export function buildTestApp(envOverrides: Partial<ReturnType<typeof getEnv>> = {}): Express {
+  const env = { ...getEnv(), ...envOverrides };
   const sequelize = getSequelize();
   const services = buildServices(env, sequelize, initModels(sequelize));
   return createApp(env, { health: new HealthService([]), services });
@@ -111,7 +112,60 @@ export const put = (url: string, body: Buffer, headers: Record<string, string> =
 
 export const wsPath = (client: TestClient, rest: string) => `/workspaces/${client.workspaceId}${rest}`;
 
+/** Test product ids for every plan price; the same values are written by `configureTestProducts`. */
+export const TEST_PRODUCTS = {
+  'basic:MONTH': 'prod_test_basic_month',
+  'basic:YEAR': 'prod_test_basic_year',
+  'pro:MONTH': 'prod_test_pro_month',
+  'pro:YEAR': 'prod_test_pro_year',
+  'agency:MONTH': 'prod_test_agency_month',
+  'agency:YEAR': 'prod_test_agency_year',
+} as const;
+
+export async function configureTestProducts(): Promise<void> {
+  const sequelize = getSequelize();
+  for (const [key, productId] of Object.entries(TEST_PRODUCTS)) {
+    const [code, interval] = key.split(':');
+    await sequelize.query(
+      `UPDATE plan_prices pp SET provider_product_id = :productId FROM plans p
+        WHERE p.id = pp.plan_id AND p.code = :code AND pp.interval = :interval`,
+      { replacements: { productId, code, interval } },
+    );
+  }
+}
+
+/**
+ * Gives a workspace an active subscription by writing the row directly, standing in for the webhook that
+ * would normally do it. Tests of the webhook path itself use real signed events instead.
+ */
+export async function grantPlan(
+  workspaceId: string,
+  planCode: string = 'pro',
+  overrides: { status?: string; periodStart?: Date; periodEnd?: Date } = {},
+): Promise<string> {
+  const start = overrides.periodStart ?? new Date(Date.now() - 86_400_000);
+  const end = overrides.periodEnd ?? new Date(Date.now() + 29 * 86_400_000);
+  const providerId = `sub_test_${randomUUID()}`;
+  await getSequelize().query(
+    `INSERT INTO subscriptions (id, workspace_id, plan_id, interval, status, provider, provider_subscription_id,
+                                current_period_start, current_period_end, last_event_at, created_at, updated_at)
+     SELECT gen_random_uuid(), :workspaceId, id, 'MONTH', :status, 'dodo', :providerId, :start, :end, now(), now(), now()
+       FROM plans WHERE code = :planCode`,
+    { replacements: { workspaceId, planCode, status: overrides.status ?? 'ACTIVE', providerId, start, end } },
+  );
+  return providerId;
+}
+
+async function ensureSubscribed(workspaceId: string): Promise<void> {
+  const [row] = await getSequelize().query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM subscriptions WHERE workspace_id = :workspaceId AND status IN ('ACTIVE','PAST_DUE','ON_HOLD','PAUSED')`,
+    { replacements: { workspaceId }, type: QueryTypes.SELECT },
+  );
+  if (!row || row.n === 0) await grantPlan(workspaceId, 'pro');
+}
+
 export async function createProject(client: TestClient, name = 'Test project'): Promise<{ id: string }> {
+  await ensureSubscribed(client.workspaceId); // there is no free plan: project creation needs one
   const res = await client.post(wsPath(client, '/projects'), { name });
   if (res.status !== 201) throw new Error(`createProject failed: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body.data;

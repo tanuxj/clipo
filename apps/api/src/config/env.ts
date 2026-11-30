@@ -90,6 +90,23 @@ const schema = z.object({
   UPLOAD_SESSION_TTL_HOURS: z.coerce.number().int().min(1).default(24),
   UPLOAD_CLEANUP_ENABLED: booleanString.default(true),
 
+  /**
+   * Dodo Payments is the only payment provider. All optional so the app can run without billing
+   * (paid features then stay locked); setting the API key requires the webhook secret.
+   */
+  DODO_API_KEY: z.string().optional().default(''),
+  DODO_WEBHOOK_SECRET: z.string().optional().default(''),
+  DODO_ENVIRONMENT: z.enum(['test_mode', 'live_mode']).default('test_mode'),
+  /** Dodo product ids for each plan and interval; synced into plan_prices at startup. */
+  DODO_PRODUCT_BASIC_MONTHLY: z.string().optional().default(''),
+  DODO_PRODUCT_BASIC_YEARLY: z.string().optional().default(''),
+  DODO_PRODUCT_PRO_MONTHLY: z.string().optional().default(''),
+  DODO_PRODUCT_PRO_YEARLY: z.string().optional().default(''),
+  DODO_PRODUCT_AGENCY_MONTHLY: z.string().optional().default(''),
+  DODO_PRODUCT_AGENCY_YEARLY: z.string().optional().default(''),
+  /** `fake` swaps the Dodo HTTP API for an in-memory stand-in (webhook verification stays real). Never in production. */
+  PAYMENTS_MODE: z.enum(['live', 'fake']).default('live'),
+
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15_000),
 
   SENTRY_DSN: z.string().optional().default(''),
@@ -117,6 +134,16 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
     );
   }
   const env = result.data;
+
+  if (env.DODO_API_KEY && !env.DODO_WEBHOOK_SECRET) {
+    throw new EnvValidationError(['DODO_WEBHOOK_SECRET: required when DODO_API_KEY is set']);
+  }
+  if (env.PAYMENTS_MODE === 'fake' && !env.DODO_WEBHOOK_SECRET) {
+    throw new EnvValidationError(['DODO_WEBHOOK_SECRET: required when PAYMENTS_MODE=fake (webhooks are still verified)']);
+  }
+  if (env.PAYMENTS_MODE === 'fake' && env.NODE_ENV === 'production') {
+    throw new EnvValidationError(['PAYMENTS_MODE=fake is not allowed in production']);
+  }
 
   if (env.NODE_ENV === 'production') {
     const problems: string[] = [];

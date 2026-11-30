@@ -12,6 +12,8 @@ const port = process.env.POSTGRES_PORT ?? '5432';
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? `postgres://${user}:${password}@localhost:${port}/clipo_test`;
 
+export const TEST_WEBHOOK_SECRET = `whsec_${Buffer.from('clipo-test-webhook-secret-0123456789').toString('base64')}`;
+
 Object.assign(process.env, {
   NODE_ENV: 'test',
   LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
@@ -22,6 +24,9 @@ Object.assign(process.env, {
   CORS_ORIGINS: 'http://localhost:3000',
   ACCESS_TOKEN_SECRET: 'test-only-access-token-secret-0123456789abcdef',
   COOKIE_SECURE: 'false',
+  // Payments: in-memory Dodo API, but webhook signatures are verified for real with this secret.
+  PAYMENTS_MODE: 'fake',
+  DODO_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
   // Real S3-compatible store from docker-compose, with a dedicated bucket.
   R2_ENDPOINT: process.env.TEST_S3_ENDPOINT ?? `http://localhost:${process.env.S3_PORT ?? '9000'}`,
   R2_PUBLIC_ENDPOINT: '',

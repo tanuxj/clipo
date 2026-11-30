@@ -12,6 +12,7 @@ import { getLogger } from '../../common/logger/logger';
 import type { Env } from '../../config/env';
 import { originalVideoKey, sanitizeFileName } from '../../integrations/storage/storage.keys';
 import { StorageError, type StorageProvider } from '../../integrations/storage/storage.types';
+import type { EntitlementsService } from '../billing/entitlements.service';
 import type { ProjectsRepository } from '../projects/projects.repository';
 import type { VideosRepository } from '../videos/videos.repository';
 import type { UploadRecord } from '../videos/videos.types';
@@ -58,6 +59,7 @@ export class UploadsService {
       projects: ProjectsRepository;
       storage: StorageProvider;
       lifecycle: UploadLifecycle;
+      entitlements: EntitlementsService;
     },
   ) {}
 
@@ -84,6 +86,9 @@ export class UploadsService {
 
     // Ownership: the project must live in the caller's workspace (404 otherwise).
     if (!(await projects.findById(ctx.workspaceId, input.projectId))) throw new NotFoundError('Project not found');
+
+    // Plan check: an active subscription and room in its storage allowance.
+    await this.deps.entitlements.assertStorageAvailable(ctx.workspaceId, input.sizeBytes);
 
     if ((await videos.countActiveUploads(ctx.workspaceId)) >= env.UPLOAD_MAX_ACTIVE_PER_WORKSPACE) {
       throw new AppError(429, 'TOO_MANY_UPLOADS', 'Too many uploads in progress. Finish or cancel one first.');

@@ -5,8 +5,8 @@ Full product and engineering spec: [`ai_video_repurposing_saas_complete_spec.md`
 
 ## Status
 
-**Phases 1-3 are done** (foundation, auth and workspaces, projects and uploads). Billing and the AI pipeline
-are not built yet; see [`int.md`](./int.md) for what is and isn't done, and [`docs/API.md`](./docs/API.md) for the API.
+**Phases 1-4 are done** (foundation, auth and workspaces, projects and uploads, billing). The AI pipeline
+is not built yet; see [`int.md`](./int.md) for what is and isn't done, and [`docs/API.md`](./docs/API.md) for the API.
 
 | Area | State |
 | --- | --- |
@@ -18,6 +18,7 @@ are not built yet; see [`int.md`](./int.md) for what is and isn't done, and [`do
 | AI service (FastAPI) | Skeleton with health endpoints only |
 | Auth and tenancy | Register/login/logout, rotating refresh tokens with theft detection, CSRF, workspaces with roles, cross-tenant isolation tests |
 | Projects and uploads | Projects CRUD, direct-to-bucket uploads (single + multipart, resume, cancel, verification), video library and preview. Docs: [`docs/STORAGE.md`](./docs/STORAGE.md) |
+| Billing and usage | Basic/Pro/Agency (no free plan), Dodo hosted checkout, signed-webhook activation, plan change/cancel, payment history, quota gating, reserve/settle/release usage ledger. **Not yet run against real Dodo.** Docs: [`docs/BILLING.md`](./docs/BILLING.md) |
 | Web (Next.js App Router) | Mux-inspired design; working register/login, route guards, dashboard shell, settings with real account + member data |
 | Infra | Docker Compose, Nginx, GitHub Actions CI |
 

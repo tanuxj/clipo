@@ -96,4 +96,22 @@ See `docs/STORAGE.md` for the full flow.
 | `POST /uploads/:uploadId/complete` | Verifies size and file signature. `200` video; `422 UPLOAD_INCOMPLETE` (missing/wrong-size parts, retryable); `409 UPLOAD_NOT_FOUND` (bytes not there yet, retryable); `422 UPLOAD_REJECTED` (terminal: the object is deleted). Idempotent. |
 | `POST /uploads/:uploadId/abort` | `204`. Idempotent. |
 
+### Billing (see `docs/BILLING.md`)
+
+| Method & path | Min role | Notes |
+| --- | --- | --- |
+| `GET /billing/plans` | none | Public catalogue: Basic, Pro, Agency, monthly and yearly prices, limits, and whether each price can be purchased yet. |
+| `GET /workspaces/:ws/billing` | VIEWER | Plan, subscription status/period, `entitled`, usage vs limits, `checkoutPending`, `configured`. |
+| `POST /workspaces/:ws/billing/checkout` | ADMIN | `{ planCode, interval }` -> `201 { checkoutUrl }`. Does **not** activate anything. `409` if already subscribed, `409 PLAN_UNAVAILABLE`, `503 BILLING_NOT_CONFIGURED`. |
+| `POST /workspaces/:ws/billing/change-plan` | ADMIN | `{ planCode, interval }` -> `202`. Takes effect when the provider confirms by webhook. `409 PLAN_LIMIT_EXCEEDED`, `409 NO_CHANGE`. |
+| `POST /workspaces/:ws/billing/cancel` / `resume` | ADMIN | Cancel at period end / take it back. |
+| `POST /workspaces/:ws/billing/portal` | ADMIN | `{ url }` to the provider's customer portal. |
+| `POST /workspaces/:ws/billing/refresh` | ADMIN | Reads the subscription from the provider (delayed webhook). |
+| `GET /workspaces/:ws/billing/payments?page&pageSize` | ADMIN | Payment history. |
+| `GET /workspaces/:ws/billing/payments/:paymentId/invoice` | ADMIN | Streams the invoice PDF for a succeeded payment. |
+| `POST /webhooks/dodo` | signature | Provider webhook; raw body, Standard Webhooks signature. `200` ok/duplicate/needs-review, `400` bad signature, `500` retry. |
+
+Quota errors share one shape: `402` with `code` `SUBSCRIPTION_REQUIRED` (details `reason`) or `QUOTA_EXCEEDED` (details `metric`, `limit`, `used`, ...).
+Creating a project (`POST /projects`) and starting an upload (`POST /uploads`) now require an active plan and room within its limits.
+
 Not built yet: invitations, password reset, email verification, profile edits, workspace deletion, ownership transfer.

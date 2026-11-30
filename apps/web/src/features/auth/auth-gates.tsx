@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { useAuthRedirect } from '@/stores/auth-redirect-store';
 import { useSession } from './use-auth';
 
 function FullPageStatus({ children }: { children: ReactNode }) {
@@ -42,10 +43,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
 export function GuestGate({ children }: { children: ReactNode }) {
   const { data } = useSession();
   const router = useRouter();
+  // A sign-in in progress names its own destination; a visitor who was already signed in goes to the dashboard.
+  const destination = useAuthRedirect((s) => s.path) ?? '/dashboard';
 
   useEffect(() => {
-    if (data) router.replace('/dashboard');
-  }, [data, router]);
+    if (data) router.replace(destination);
+  }, [data, destination, router]);
 
   if (data) return null; // redirecting
   return <>{children}</>;

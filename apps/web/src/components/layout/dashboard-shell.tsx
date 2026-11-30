@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { useLogout, useSession } from '@/features/auth/use-auth';
+import { PlanBanner } from '@/features/billing/plan-banner';
 import { UploadTray } from '@/features/uploads/upload-tray';
 import { useActiveWorkspace } from '@/features/workspaces/use-workspaces';
 import { useApiStatus } from '@/hooks/use-api-status';
@@ -19,6 +20,7 @@ const NAV = [
   { href: '/projects', label: 'Projects' },
   { href: '/videos', label: 'Videos' },
   { href: '/clips', label: 'Clips' },
+  { href: '/billing', label: 'Billing' },
   { href: '/settings', label: 'Settings' },
 ];
 
@@ -129,6 +131,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
         </header>
+        <PlanBanner />
         <main className="p-6 sm:p-10">{children}</main>
         <UploadTray />
       </div>

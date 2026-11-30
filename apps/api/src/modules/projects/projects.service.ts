@@ -3,6 +3,7 @@ import { NotFoundError, ServiceUnavailableError } from '../../common/errors';
 import { projectPrefix } from '../../integrations/storage/storage.keys';
 import { StorageError, type StorageProvider } from '../../integrations/storage/storage.types';
 import type { UploadLifecycle } from '../uploads/upload-lifecycle';
+import type { EntitlementsService } from '../billing/entitlements.service';
 import type { VideosRepository } from '../videos/videos.repository';
 import type { WorkspaceContext } from '../workspaces/workspaces.types';
 import type { ProjectsRepository } from './projects.repository';
@@ -14,9 +15,12 @@ export class ProjectsService {
     private readonly videos: VideosRepository,
     private readonly storage: StorageProvider,
     private readonly lifecycle: UploadLifecycle,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
-  create(ctx: WorkspaceContext, input: CreateProjectBody): Promise<ProjectDto> {
+  /** Needs an active plan and room under its project limit (no free tier). */
+  async create(ctx: WorkspaceContext, input: CreateProjectBody): Promise<ProjectDto> {
+    await this.entitlements.assertCanCreateProject(ctx.workspaceId);
     return this.projects.create({
       workspaceId: ctx.workspaceId,
       name: input.name,

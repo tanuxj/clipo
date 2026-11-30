@@ -180,6 +180,108 @@ export function videoExtensionOf(fileName: string): VideoExtension | null {
   return ext in VIDEO_FORMATS ? (ext as VideoExtension) : null;
 }
 
+// ---- Billing ----------------------------------------------------------------
+/** There is no free tier: every plan is paid. */
+export const PLAN_CODES = ['basic', 'pro', 'agency'] as const;
+export type PlanCode = (typeof PLAN_CODES)[number];
+
+export const BILLING_INTERVALS = ['MONTH', 'YEAR'] as const;
+export type BillingInterval = (typeof BILLING_INTERVALS)[number];
+
+export type ExportQuality = '720p' | '1080p' | '4k';
+
+/** `null` means unlimited. */
+export interface PlanLimitsDto {
+  processingMinutes: number | null;
+  projects: number | null;
+  exportQuality: ExportQuality;
+  brandKits: number | null;
+  teamMembers: number | null;
+  storageGb: number | null;
+}
+
+export interface PlanPriceDto {
+  interval: BillingInterval;
+  /** Integer minor units (cents). */
+  amountMinor: number;
+  currency: string;
+  /** False until the provider product for this price is configured; checkout is refused meanwhile. */
+  available: boolean;
+}
+
+export interface PlanDto {
+  code: PlanCode;
+  name: string;
+  description: string;
+  limits: PlanLimitsDto;
+  prices: PlanPriceDto[];
+}
+
+export const SUBSCRIPTION_STATUSES = [
+  'PENDING',
+  'ACTIVE',
+  'PAST_DUE',
+  'ON_HOLD',
+  'PAUSED',
+  'CANCELLED',
+  'FAILED',
+  'EXPIRED',
+] as const;
+export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
+
+export interface SubscriptionDto {
+  id: string;
+  planCode: PlanCode;
+  planName: string;
+  interval: BillingInterval;
+  status: SubscriptionStatus;
+  currentPeriodStart: string | null;
+  currentPeriodEnd: string | null;
+  /** True when the plan will end at the close of the paid period. */
+  cancelAtPeriodEnd: boolean;
+  createdAt: string;
+}
+
+export interface UsageMeterDto {
+  used: number;
+  /** Held for work that has started but is not yet settled. */
+  reserved: number;
+  limit: number | null;
+}
+
+export interface BillingOverviewDto {
+  /** False when no payment provider is configured on the server. */
+  configured: boolean;
+  subscription: SubscriptionDto | null;
+  /** Whether paid features (new projects, uploads, processing) are currently allowed. */
+  entitled: boolean;
+  plan: PlanDto | null;
+  usage: {
+    processingMinutes: UsageMeterDto;
+    projects: UsageMeterDto;
+    storageBytes: UsageMeterDto;
+    teamMembers: UsageMeterDto;
+  };
+  /** Start/end of the current billing period that usage is counted against. */
+  periodStart: string | null;
+  periodEnd: string | null;
+  /** True while a checkout the user started has not yet been confirmed by the provider. */
+  checkoutPending: boolean;
+}
+
+export type PaymentRecordStatus = 'SUCCEEDED' | 'FAILED' | 'PROCESSING' | 'CANCELLED' | 'PENDING';
+
+export interface PaymentDto {
+  id: string;
+  status: PaymentRecordStatus;
+  amountMinor: number;
+  refundedMinor: number;
+  currency: string;
+  createdAt: string;
+  /** Whether an invoice/receipt can be downloaded. */
+  hasInvoice: boolean;
+}
+
 // ---- Media ------------------------------------------------------------------
 export const ASPECT_RATIOS = {
   '9:16': { width: 1080, height: 1920 },

@@ -22,6 +22,7 @@
     "db:migrate:down": "pnpm --filter @clipo/api db:migrate:down",
     "db:status": "pnpm --filter @clipo/api db:status",
     "infra:up": "docker compose up -d postgres redis rabbitmq s3",
+    "billing:check": "pnpm --filter @clipo/api billing:check",
     "storage:setup": "pnpm --filter @clipo/api storage:setup",
     "infra:down": "docker compose down"
   },

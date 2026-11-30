@@ -37,6 +37,20 @@ pnpm db:status
 Upload status changes are atomic compare-and-set `UPDATE ... WHERE status IN (...) RETURNING id` statements, so concurrent
 requests cannot both claim the same transition. Every repository query takes `workspace_id`; a record id alone never grants access.
 
+## Schema added in phase 4 (billing)
+
+| Table | Notes |
+| --- | --- |
+| `plans` | `code` unique (`basic`, `pro`, `agency`); limit columns, `NULL` = unlimited; retired plans (`active = false`) keep serving their subscribers |
+| `plan_prices` | one row per plan and interval; integer `amount_minor` + `currency`; `provider_product_id` (unique, nullable until configured) |
+| `subscriptions` | `provider_subscription_id` unique; `last_event_at` guards against out-of-order events; **partial unique index: one live subscription per workspace** |
+| `payments` | `provider_payment_id` unique; `refunds` JSONB keyed by refund id so a refund is never counted twice; `refunded_minor` derived from it |
+| `webhook_events` | unique `(provider, provider_event_id)`: the idempotency key; status `RECEIVED/PROCESSED/IGNORED/FAILED`; billing address stripped from `payload` |
+| `checkout_sessions` | audit of started checkouts; fallback for linking a subscription that arrives without workspace metadata |
+| `usage_reservations` | unique `(workspace_id, idempotency_key)`; integer quantities; `ACTIVE/SETTLED/RELEASED` |
+| `usage_ledger` | append-only settled usage per period; unique `idempotency_key` (`settle:<reservation>`) |
+| `audit_logs` | who did what (billing actions so far) |
+
 ## Rules for new tables
 
 - Workspace-owned data carries `workspace_id` (indexed) and is only ever queried through a repository that

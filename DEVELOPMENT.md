@@ -26,6 +26,7 @@ update `DATABASE_URL` to match. Same for `REDIS_PORT` and `RABBITMQ_PORT`.
 | `pnpm typecheck` / `pnpm lint` / `pnpm test` / `pnpm build` | Same checks CI runs |
 | `pnpm db:migrate` / `db:migrate:down` / `db:status` | Apply, revert one, or list migrations |
 | `pnpm infra:up` / `infra:down` | Start/stop Postgres, Redis, RabbitMQ, S3 store |
+| `pnpm billing:check` | With real Dodo keys: verify products exist and match Clipo's prices (`--checkout` makes a test checkout URL) |
 | `pnpm storage:setup` | Create the bucket if missing and apply CORS + multipart cleanup rules |
 
 `pnpm test` needs `pnpm infra:up`: it creates and migrates a dedicated `clipo_test` database and uses a separate
@@ -35,6 +36,16 @@ For browser testing of the multipart path without a 100 MB file, start the API w
 `UPLOAD_MULTIPART_THRESHOLD_BYTES=6291456 UPLOAD_PART_SIZE_BYTES=5242880`.
 
 RabbitMQ management UI: http://localhost:15672 (credentials from `.env`).
+
+## Billing locally
+
+There is no free plan, so a new account cannot create projects or upload until it has a subscription. Without Dodo credentials
+nobody can subscribe. Two options:
+
+- **Real Dodo test mode:** set `DODO_API_KEY`, `DODO_WEBHOOK_SECRET`, the six `DODO_PRODUCT_*` ids, expose the API with a tunnel and add it as
+  a webhook endpoint in Dodo, then run `pnpm billing:check`. See `docs/BILLING.md`.
+- **No Dodo:** `PAYMENTS_MODE=fake` (needs `DODO_WEBHOOK_SECRET`; never allowed in production) and activate plans by sending signed webhooks.
+  Handy for UI work. Tests do this automatically.
 
 ## Full stack in Docker
 

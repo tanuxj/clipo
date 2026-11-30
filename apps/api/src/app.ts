@@ -53,6 +53,11 @@ export function createApp(env: Env, deps: AppDependencies): Express {
   // Probes are mounted before CORS / rate limiting so orchestrators always get an answer.
   app.use('/health', createHealthRouter(deps.health));
 
+  // Provider webhooks: raw body (signatures cover the exact bytes), no CORS/CSRF/session, outside rate limits.
+  if (deps.services) {
+    app.post('/api/v1/webhooks/dodo', express.raw({ type: () => true, limit: '1mb' }), deps.services.webhookHandler);
+  }
+
   app.use(helmet());
   app.use(
     cors({

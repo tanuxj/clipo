@@ -1,6 +1,6 @@
 # int.md – implementation notes, gaps and test status
 
-Last updated: 2026-11-30 (Phase 2 – auth and workspaces)
+Last updated: 2026-12-01 (Phase 4 – billing and usage)
 
 ## Implemented and verified
 
@@ -40,6 +40,25 @@ Last updated: 2026-11-30 (Phase 2 – auth and workspaces)
   blocks reloads mid-upload by design (the test now accepts it like a user would).
 - Migration CLI no longer needs Redis/storage/auth settings (it fills inert placeholders), verified with only `DATABASE_URL`.
 
+**Phase 4 - billing and usage (2026-12-01)**
+- Jest: 201 tests / 14 suites (was 108). New: webhook endpoint (30: forged / tampered / unsigned / replayed-by-timestamp rejected before storing,
+  activation only by verified webhook, unknown product, unlinkable workspace, open-checkout fallback and its ambiguity refusal, second live
+  subscription, redelivery, out-of-order, payment-before-subscription retry, refunds idempotent, every lifecycle status, billing address stripped),
+  Dodo adapter contract (13: exact checkout / change-plan / cancel / portal / invoice requests, SDK error mapping, status mapping, base URLs,
+  `billing:check` comparison), billing API (25: public plans, checkout, change plan, cancel/resume, portal, refresh, payments, invoices, roles,
+  tenant isolation, unconfigured provider), usage (15: quota, exactly-once settle, release, 6-way concurrent reserve admits exactly 3, period rollover,
+  isolation), plan gating (8: no plan, on hold, grace, project and storage limits).
+- Real-browser run (Chrome, 13/13): public pricing with yearly toggle, signup lands on Billing, locked create-project, Subscribe -> hosted checkout
+  URL -> return page stays "waiting" (no activation), signed webhook flips it to Active by itself, usage meters, project creation unlocked, invoice PDF,
+  plan change stays old until confirmed, two-step cancel/resume, payment failure locks new work but not data, login `?next=`, second user isolation.
+  Ran against the in-memory Dodo stand-in (`PAYMENTS_MODE=fake`) with real signature verification. Script is in the scratchpad, not the repo.
+- Production image rebuilt and run: migrations with only `DATABASE_URL`, fake provider refused in production, partial Dodo config boots with a warning
+  (only configured plans purchasable), forged webhook -> 400.
+- Bugs found by running it: models shared one mutable attribute object, which Sequelize mutates, so the audit log wrote to a column named for another
+  model (only `audit_logs` used the models; fixed with per-attribute factories); `findPlanById` ignored retired plans so existing subscribers would have
+  lost their plan data; the auth layout's guest guard raced the login/register redirect and always won (so the new post-signup Billing step AND `?next=`
+  for any page but the dashboard were silently dropped: fixed with a shared redirect store); payment history did not refresh while waiting on a checkout.
+
 ## Not built yet
 
 - **Invitations**, password reset, email verification, profile/password change, workspace deletion, ownership
@@ -48,18 +67,28 @@ Last updated: 2026-11-30 (Phase 2 – auth and workspaces)
 - Audit log for sensitive actions (`AuditLog` model not created).
 - Session management UI (list/revoke devices); the API revokes sessions but exposes no list endpoint.
 - Plans, quotas and limits on workspaces per user.
-- Dodo billing, ingestion pipeline, transcription, highlights, editor, publishing (phases 4+).
+- Ingestion pipeline, transcription, highlights, editor, publishing (phases 5+).
 - **Enqueueing ingestion after upload**: the upload completes and is verified, but no `ingestion` outbox event is written yet
   because there is no consumer until phase 5 (writing it now would just grow an unread queue). Add it in `UploadsService.complete`.
 - **Real Cloudflare R2**: never exercised. Everything was run against a local S3-compatible container (RustFS). Follow
   "Going live with R2" in `docs/STORAGE.md` and record the result here.
-- Storage quotas per workspace (needs plans, phase 4); orphan reconciliation between bucket and database; video metadata
+- Orphan reconciliation between bucket and database; video metadata
   (duration, codecs: phase 5), thumbnails, and URL import (SSRF-guarded) from the spec.
 - Socket.IO realtime: Nginx route reserved, no server code.
 - Sentry: backend init + scrubbing implemented but **untested with a real DSN**; web has no Sentry yet.
 - `packages/api-contracts`, `packages/validation`, and the remaining `docs/*.md` from the spec layout.
 - Queue consumers/workers: only publishing + topology exist.
 - Playwright and failure-injection tests (RabbitMQ/Redis down, etc.).
+
+- **Real Dodo**: nothing has run against Dodo's servers (no credentials). Run `pnpm billing:check`, then a test-mode purchase; record results here.
+  Specific unknowns: whether checkout `metadata` reaches the subscription (a fallback and a review path exist), event ordering, and whether
+  `subscription.updated` fires on a cancel flag change (cancel does not depend on it).
+- Plan limits and prices are placeholders (spec example quotas; Basic = the spec's lowest tier; storage added). Dodo products must match them.
+- Not enforceable yet because the features do not exist: export quality, brand kits, team members. Nothing calls `UsageService.reserve` until ingestion.
+- Billing emails (payment failed, receipts, welcome) need Resend; Dodo sends its own receipts. No invoices stored locally (streamed from Dodo on demand).
+- No admin screen for `webhook_events` marked `FAILED` ("needs review"); query the table. No automated reconciliation job for stuck or missing subscriptions.
+- Dispute events (`dispute.*`) are recorded but not acted on. Trials, discount codes, add-ons, seat-based pricing and tax display are not handled.
+- Webhook handler runs inline in the API process; fine at this volume, move behind the queue if processing ever gets slow.
 
 ## Known limitations / decisions to revisit
 
