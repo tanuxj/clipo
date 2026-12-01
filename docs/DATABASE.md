@@ -61,6 +61,16 @@ requests cannot both claim the same transition. Every repository query takes `wo
 | `video_metadata` | one row per video: the validated FFprobe result (raw tags are never stored) |
 | `media_artifacts` | extracted audio chunks: key, exact `start_seconds` / `duration_seconds`, size, format; unique `(source_video_id, kind, run, chunk_index)` |
 
+
+## Schema added in phase 6 (transcription)
+
+| Table / change | Notes |
+| --- | --- |
+| `media_artifacts` (new columns) | `owned_start_seconds`, `owned_end_seconds`: the range a chunk is responsible for; audio padded with overlap starts earlier and ends later than this |
+| `transcript_chunks` | one row per chunk as it is transcribed (`words` JSONB, language, `provider`, `model`); unique `(source_video_id, run, chunk_index)`; deleted after the merge, on cancel, on terminal failure and on retry |
+| `transcripts` | one per video (unique `source_video_id`); language, word/segment counts, `speaker_labels` (true only for single-chunk videos), provider and model |
+| `transcript_segments` | primary key `(transcript_id, idx)`; `speaker`, `start_seconds`, `end_seconds`, `text`, `words` JSONB; index on `(transcript_id, start_seconds)` for "what was said between t1 and t2" |
+
 Deleting a video cascades to all of these; its objects under `.../audio/{videoId}/` are removed from storage first.
 
 ## Rules for new tables

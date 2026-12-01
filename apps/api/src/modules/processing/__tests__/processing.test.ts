@@ -213,7 +213,7 @@ describe('the happy path: probe, extract audio, ready', () => {
     const done = await status(c);
     expect(done).toMatchObject({ status: 'READY', progress: 100, error: null });
     expect(done.audio).toEqual([
-      { index: 0, startSeconds: 0, durationSeconds: 125.5, sizeBytes: 500, format: 'flac', sampleRate: 16_000, channels: 1 },
+      { index: 0, startSeconds: 0, durationSeconds: 125.5, ownedStartSeconds: 0, ownedEndSeconds: 125.5, sizeBytes: 500, format: 'flac', sampleRate: 16_000, channels: 1 },
     ]);
     expect(done.events.map((e) => e.type)).toEqual(['queued', 'started', 'completed', 'started', 'completed']);
 

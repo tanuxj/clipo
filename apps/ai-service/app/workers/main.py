@@ -29,6 +29,8 @@ def main() -> None:
     )
     if not settings.internal_api_token:
         raise SystemExit("INTERNAL_API_TOKEN is required: workers authenticate to the API with it")
+    if args.stage == "transcription" and not settings.elevenlabs_api_key:
+        raise SystemExit("ELEVENLABS_API_KEY is required for the transcription worker")
     asyncio.run(run_worker(args.stage, settings))
 
 

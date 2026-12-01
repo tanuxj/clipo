@@ -6,11 +6,13 @@ import { ProgressBar } from '@/components/ui/progress-bar';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ApiError } from '@/lib/api-client';
 import { formatBytes, formatDateTime, formatDuration } from '@/lib/format';
+import { TranscriptView } from './transcript-view';
 import { isActive, useCancelProcessing, useProcessing, useRetryProcessing } from './use-videos';
 
 const STAGE_LABEL: Record<PipelineStage, string> = {
   metadata: 'Inspect video',
   audio: 'Extract audio',
+  transcription: 'Transcribe speech',
 };
 
 /** Compact status for a table row: badge, live progress, and the one-line reason when something failed. */
@@ -56,7 +58,7 @@ function StageRow({ stage }: { stage: ProcessingStageDto }) {
 }
 
 /** Everything the pipeline knows about one video. Polls while it is running, so progress is live. */
-export function ProcessingPanel({ video, canEdit }: { video: SourceVideoDto; canEdit: boolean }) {
+export function ProcessingPanel({ video, canEdit, onSeek }: { video: SourceVideoDto; canEdit: boolean; onSeek?: (seconds: number) => void }) {
   const { data, isPending, isError } = useProcessing(video.id);
   const cancel = useCancelProcessing();
   const retry = useRetryProcessing();
@@ -165,6 +167,12 @@ export function ProcessingPanel({ video, canEdit }: { video: SourceVideoDto; can
           </>
         )}
       </section>
+
+      {data.transcript && (
+        <div className="md:col-span-2">
+          <TranscriptView videoId={video.id} summary={data.transcript} onSeek={onSeek} />
+        </div>
+      )}
     </div>
   );
 }

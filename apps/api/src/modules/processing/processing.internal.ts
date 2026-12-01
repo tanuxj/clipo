@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
-import { UnauthorizedError } from '../../common/errors';
+import { UnauthorizedError, ValidationError } from '../../common/errors';
 import { validate } from '../../common/middleware/validate';
 import type { ProcessingService } from './processing.service';
 
@@ -19,6 +19,7 @@ export function requireInternalToken(expected: string): RequestHandler {
 }
 
 const jobParams = z.object({ jobId: z.uuid() });
+const chunkParams = z.object({ jobId: z.uuid(), index: z.coerce.number().int().min(0).max(1000) });
 const claim = { workerId: z.string().min(1).max(128), attempt: z.number().int().min(1) };
 const startBody = z.object({ workerId: claim.workerId });
 const progressBody = z.object({ ...claim, progress: z.number().min(0).max(100) });
@@ -48,6 +49,15 @@ export function createInternalJobsRouter(service: ProcessingService, token: stri
   router.post('/:jobId/progress', validate({ params: jobParams, body: progressBody }), async (req, res) => {
     const b = body<z.infer<typeof progressBody>>(req);
     ok(res, await service.reportProgress(jobId(req), { workerId: b.workerId, attempt: b.attempt }, b.progress));
+  });
+  // One transcribed chunk (stage `transcription`). Stored at once so a retry does not redo paid work.
+  router.post('/:jobId/chunks/:index', validate({ params: chunkParams }), async (req, res) => {
+    const { jobId: id, index } = req.validated.params as { jobId: string; index: number };
+    const raw = req.body as { workerId?: unknown; attempt?: unknown };
+    if (typeof raw?.workerId !== 'string' || typeof raw?.attempt !== 'number') {
+      throw new ValidationError('workerId and attempt are required');
+    }
+    ok(res, await service.submitChunk(id, { workerId: raw.workerId, attempt: raw.attempt }, index, req.body));
   });
   router.post('/:jobId/complete', validate({ params: jobParams, body: completeBody }), async (req, res) => {
     const b = body<z.infer<typeof completeBody>>(req);

@@ -34,6 +34,7 @@ import { SubscriptionSyncService } from './modules/billing/subscription-sync.ser
 import { syncPlanProducts } from './modules/billing/sync-plans';
 import { UsageService } from './modules/billing/usage.service';
 import { WebhookService } from './modules/billing/webhook.service';
+import { TranscriptsService } from './modules/transcripts/transcripts.service';
 import { createInternalJobsRouter } from './modules/processing/processing.internal';
 import { ProcessingService } from './modules/processing/processing.service';
 import { UsersRepository } from './modules/users/users.repository';
@@ -80,7 +81,7 @@ export function buildServices(
 
   const storage: StorageProvider = new S3StorageProvider(env);
   const projectsRepo = new ProjectsRepository(models.Project, sequelize);
-  const videosRepo = new VideosRepository(models, sequelize);
+  const videosRepo = new VideosRepository(models, sequelize, env.TRANSCRIPTION_ENABLED);
   const lifecycle = new UploadLifecycle(videosRepo, storage);
   const workspaceGuard = createWorkspaceGuard(workspaces);
 
@@ -103,16 +104,20 @@ export function buildServices(
   const billingController = new BillingController(billingService);
 
   const projectsService = new ProjectsService(projectsRepo, videosRepo, storage, lifecycle, entitlements);
+  const transcripts = new TranscriptsService(sequelize);
   const processing = new ProcessingService({
     sequelize,
     storage,
     usage,
     entitlements,
+    transcripts,
     config: {
       maxAttempts: env.PROCESSING_MAX_ATTEMPTS,
       stallSeconds: env.WORKER_STALL_SECONDS,
       maxVideoDurationSeconds: env.MAX_VIDEO_DURATION_SECONDS,
       audioChunkSeconds: env.AUDIO_CHUNK_SECONDS,
+      audioOverlapSeconds: env.AUDIO_CHUNK_OVERLAP_SECONDS,
+      transcriptionEnabled: env.TRANSCRIPTION_ENABLED,
       workerUrlTtlSeconds: 3600,
     },
   });
@@ -139,7 +144,7 @@ export function buildServices(
     storage,
     nested: {
       projects: createProjectsRouter({ controller: new ProjectsController(projectsService), guard: workspaceGuard }),
-      videos: createVideosRouter({ controller: new VideosController(videosService), guard: workspaceGuard, processing }),
+      videos: createVideosRouter({ controller: new VideosController(videosService), guard: workspaceGuard, processing, transcripts }),
       uploads: createUploadsRouter({ controller: new UploadsController(uploadsService), guard: workspaceGuard }),
       billing: createBillingRouter({ controller: billingController, guard: workspaceGuard }),
     },

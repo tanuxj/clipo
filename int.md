@@ -1,6 +1,6 @@
 # int.md – implementation notes, gaps and test status
 
-Last updated: 2026-12-01 (Phase 5 – ingestion pipeline)
+Last updated: 2026-12-01 (Phase 6 – transcription)
 
 ## Implemented and verified
 
@@ -84,6 +84,25 @@ Last updated: 2026-12-01 (Phase 5 – ingestion pipeline)
   chunks late (fixed: progress calls also fire on a timer); the outbox module pulled the RabbitMQ client into every service that wrote an event,
   which Jest cannot load (split `enqueueOutboxEvent` out); a multipart upload test timed out only when run next to the new suite (Jest timeout raised to 30 s).
 
+**Phase 6 - transcription with ElevenLabs Scribe (2026-12-01)** - built and verified against a STAND-IN, not the real service
+- Jest: 316 tests (19 suites). New: the merge/segmentation/format logic on hand-made inputs (a perfect recogniser run over many duration/chunk/overlap
+  combinations gives every word exactly once on the right timeline; words cut by a boundary stay whole; speaker labels refused across chunks; SRT/VTT rounding and
+  escaping), and the whole stage through the real internal protocol (chain after audio, quota held until the transcript exists, download URLs that serve real bytes, resume skipping
+  done chunks, idempotent re-submission, charging only when every chunk is in, terminal failure releasing quota and leaving nothing, invalid/out-of-order/foreign submissions
+  refused, fencing, paging, three export formats, empty transcript, role and cross-workspace checks, delete cascade, and the transcription-off default).
+- pytest: 123 tests in the image (49 new): the ElevenLabs provider against `httpx.MockTransport` (exact request fields and header, normalisation: spacing dropped, no invented
+  timestamps, logprob to confidence, every error class: 429 with Retry-After honoured and capped, 5xx and network retried in place, 401/402/403 fail at once with a generic message that carries no vendor
+  text, 4xx audio rejected, malformed JSON), and the stage handler (per-chunk saving, skipping done chunks without even downloading them, cancellation, rejected chunk, signed URLs never in error text).
+- **Real-stack run, 23/23** (nginx -> API -> RabbitMQ -> three worker containers -> a local stand-in that speaks Scribe's documented shape): single-chunk video with speaker label; a 150 s video in three chunks gave
+  exactly 150 words at exactly 0..149 s (no duplicate or gap at either overlap boundary) on REAL extracted audio; chunk lengths billed were 64/68/34 s; a provider outage after the first chunk recovered with each
+  chunk billed exactly once (3 OK calls, 6 failures); 429s absorbed inside one attempt; an account error failed at once with a generic message and released quota, and a user Retry then produced the transcript; the API
+  container holds no provider key; deleting a video removed the transcript; SRT/VTT/TXT downloads.
+- **Real-browser run, 7/7** through nginx: Queued -> Processing -> Ready across three stages, transcript with summary and timestamped segments, clicking a time jumps the preview player there, download links work with the
+  session cookie, an honest empty state for a video with no speech, no console errors.
+- Bugs found by running it for real: the `migrate` compose service is a separate image from `api`, so rebuilding only `api` left a stale migrator that silently applied nothing and every upload then 500ed on a missing table
+  (documented in `DEVELOPMENT.md`; `up --build` rebuilds both). In the design phase: settling quota before checking that every chunk had arrived would have charged for a job that was then retried and could still fail (charge now
+  happens only after the completeness check); per-call speaker numbering would have mislabelled speakers across chunks (labels now exposed only for single-chunk videos).
+
 ## Not built yet
 
 - **Invitations**, password reset, email verification, profile/password change, workspace deletion, ownership
@@ -92,7 +111,7 @@ Last updated: 2026-12-01 (Phase 5 – ingestion pipeline)
 - Audit log for sensitive actions (`AuditLog` model not created).
 - Session management UI (list/revoke devices); the API revokes sessions but exposes no list endpoint.
 - Plans, quotas and limits on workspaces per user.
-- Transcription, scenes, highlights, rendering, editor, publishing (phases 6+).
+- Scenes, highlights, rendering, editor, publishing (phases 7+).
 - **Real Cloudflare R2**: never exercised. Everything was run against a local S3-compatible container (RustFS). Follow
   "Going live with R2" in `docs/STORAGE.md` and record the result here.
 - Orphan reconciliation between bucket and database; thumbnails (spec stage list; the `thumbnails` queue exists but nothing uses it),
@@ -113,6 +132,16 @@ Last updated: 2026-12-01 (Phase 5 – ingestion pipeline)
 - Webhook handler runs inline in the API process; fine at this volume, move behind the queue if processing ever gets slow.
 
 ## Known limitations / decisions to revisit
+
+- **Transcription (phase 6) has never run against the real ElevenLabs API.** Request fields come from their API reference; the response shape and behaviour are from the same page. Unknown until a real key
+  is used: accuracy and punctuation of `words[].text`, how a 429 looks in practice and the plan's concurrency limit, max audio duration (undocumented for this endpoint), `scribe_v2` versus `scribe_v3`, diarization quality.
+  See `docs/PIPELINE.md` "What is verified and what is not". Off by default (`TRANSCRIPTION_ENABLED=false`).
+- **Privacy:** audio is sent to ElevenLabs. Zero retention is documented as enterprise-only. This needs to be in the privacy policy and, for some customers, may rule the provider out.
+- **Speaker labels exist only for single-chunk videos** (up to `AUDIO_CHUNK_SECONDS`, default 20 min), because the provider numbers speakers per call. Stitching speakers across chunks (voice matching) is not built.
+- Overlap costs a few percent extra audio (4 s per internal boundary) and is only applied when transcription is on.
+- The transcription worker reads each chunk fully into memory (bounded by the chunk length) and processes chunks one after another; no parallel chunk calls.
+- Audio chunks are kept after transcription (re-transcribing or later stages may want them). They are deleted with the video; no retention policy yet.
+- Transcript text is not editable and has no search yet (phase 10 editor).
 
 - **Pipeline (phase 5)** - see `docs/PIPELINE.md` "Known limits". The ones that matter most:
   - Signed URLs given to workers last 1 hour and all chunk upload URLs are issued when the audio job starts. A job running past an hour would

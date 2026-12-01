@@ -68,6 +68,12 @@ python -m app.workers.main --stage metadata &
 python -m app.workers.main --stage audio
 ```
 
+Transcription is opt-in: `ELEVENLABS_API_KEY=... TRANSCRIPTION_ENABLED=true` and `docker compose --profile apps --profile transcription up -d --build`
+(or `python -m app.workers.main --stage transcription` on the host). Without a key you can still exercise the whole stage against a stand-in that
+speaks Scribe's documented response shape: point `ELEVENLABS_BASE_URL` at it (`host.docker.internal` from a container). **Always rebuild the `migrate`
+image too** (`docker compose build` with no service list, or `up --build`): it is a separate image from `api`, and a stale one silently applies
+no new migrations.
+
 The API must be running (it creates the queues). With the compose stack the browser app is on :8080 and the bucket CORS must list that
 origin (`CORS_ORIGINS=http://localhost:3000,http://localhost:8080 pnpm --filter @clipo/api storage:setup`). Build the web image with
 `NEXT_PUBLIC_API_URL=/api/v1` (in Git Bash also set `MSYS_NO_PATHCONV=1`, or the value is rewritten to a Windows path).

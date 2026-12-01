@@ -99,6 +99,9 @@ services:
       WORKER_STALL_SECONDS: ${WORKER_STALL_SECONDS:-300}
       MAX_VIDEO_DURATION_SECONDS: ${MAX_VIDEO_DURATION_SECONDS:-14400}
       AUDIO_CHUNK_SECONDS: ${AUDIO_CHUNK_SECONDS:-1200}
+      AUDIO_CHUNK_OVERLAP_SECONDS: ${AUDIO_CHUNK_OVERLAP_SECONDS:-4}
+      # Adds the transcription stage. Needs the transcription-worker (profile `transcription`) and an ELEVENLABS_API_KEY.
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
       # Storage: defaults target the local s3 container. For real R2 set all R2_* in .env and
       # override COMPOSE_R2_ENDPOINT to your https endpoint.
       R2_ENDPOINT: ${COMPOSE_R2_ENDPOINT:-http://s3:9000}
@@ -199,6 +202,20 @@ services:
     environment:
       <<: *worker_env
       WORKER_CONCURRENCY: ${AUDIO_WORKER_CONCURRENCY:-2}
+    healthcheck: *worker_health
+
+  # Speech-to-text (ElevenLabs Scribe). Opt-in: `docker compose --profile apps --profile transcription up -d`, with
+  # ELEVENLABS_API_KEY set and TRANSCRIPTION_ENABLED=true on the API. The key lives only on this worker.
+  transcription-worker:
+    <<: *worker
+    profiles: [transcription]
+    command: ["python", "-m", "app.workers.main", "--stage", "transcription"]
+    environment:
+      <<: *worker_env
+      WORKER_CONCURRENCY: ${TRANSCRIPTION_WORKER_CONCURRENCY:-2}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:?set ELEVENLABS_API_KEY in .env to run the transcription worker}
+      ELEVENLABS_BASE_URL: ${ELEVENLABS_BASE_URL:-https://api.elevenlabs.io}
+      ELEVENLABS_STT_MODEL: ${ELEVENLABS_STT_MODEL:-scribe_v2}
     healthcheck: *worker_health
 
   web:

@@ -70,13 +70,14 @@ export function createApp(env: Env, deps: AppDependencies): Express {
     }),
   );
   app.use(compression());
+  // Worker protocol: bearer token only, not browser-facing, so it sits before rate limits and CSRF. Transcript
+  // chunks can be a few hundred KB, so this route gets its own, larger JSON limit.
+  if (deps.services?.internalJobs) app.use('/internal/v1/jobs', express.json({ limit: '10mb' }), deps.services.internalJobs);
+
   // Uploads go straight to R2 via presigned URLs, so API bodies stay small.
   // (Webhook routes added later need express.raw() mounted BEFORE this.)
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
-
-  // Worker protocol: bearer token only, not browser-facing, so it sits before rate limits and CSRF.
-  if (deps.services?.internalJobs) app.use('/internal/v1/jobs', deps.services.internalJobs);
 
   if (deps.rateLimiter) app.use('/api', deps.rateLimiter);
   // Cookie-authenticated state changes must carry the double-submit CSRF header.

@@ -21,6 +21,7 @@ import structlog
 
 from app.core.config import Settings
 from app.media.errors import JobCancelled, JobError, scrub
+from app.transcription.provider import TranscriptionProvider
 from app.workers.client import ApiUnavailable, JobApiClient, JobNotActive
 from app.workers.handlers import HANDLERS, Handler, JobContext
 
@@ -42,6 +43,7 @@ async def process_job(
     settings: Settings,
     worker_id: str,
     handler: Optional[Handler] = None,
+    transcriber: Optional[TranscriptionProvider] = None,
 ) -> str:
     """Runs one job end to end and returns what happened: skipped, completed, failed or cancelled.
 
@@ -86,12 +88,25 @@ async def process_job(
                 await asyncio.sleep(settings.heartbeat_seconds)
                 await send()
 
-        ctx = JobContext(settings=settings, workdir=Path(tmp), report=report, cancelled=cancelled)
+        async def submit_chunk(index: int, body: dict) -> None:
+            await client.submit_chunk(job_id, worker_id, attempt, index, body)
+
+        ctx = JobContext(
+            settings=settings,
+            workdir=Path(tmp),
+            report=report,
+            cancelled=cancelled,
+            transcriber=transcriber,
+            submit_chunk=submit_chunk,
+        )
         beat = asyncio.ensure_future(heartbeat())
         try:
             result = await handler(ctx, started["input"])
         except JobCancelled:
             logger.info("job cancelled, stopping")
+            return "cancelled"
+        except JobNotActive:
+            logger.info("no longer the owner of this job, stopping")
             return "cancelled"
         except JobError as err:
             return await _report_failure(client, job_id, worker_id, attempt, err.code, err.message, err.retryable, logger)
@@ -150,6 +165,16 @@ async def run_worker(stage: str, settings: Settings) -> None:
     client = JobApiClient(settings.internal_api_url, settings.internal_api_token)
     worker_id = make_worker_id(stage)
     health = HealthFile(settings.health_file)
+    transcriber: Optional[TranscriptionProvider] = None
+    if stage == "transcription":
+        from app.transcription.elevenlabs import ElevenLabsProvider
+
+        transcriber = ElevenLabsProvider(
+            settings.elevenlabs_api_key,
+            model=settings.elevenlabs_stt_model,
+            base_url=settings.elevenlabs_base_url,
+            timeout=settings.transcribe_timeout_seconds,
+        )
     stop = asyncio.Event()
     in_flight: set[asyncio.Task] = set()
 
@@ -183,7 +208,7 @@ async def run_worker(stage: str, settings: Settings) -> None:
             await message.reject(requeue=False)  # poison message: parked in clipo.<stage>.dead for inspection
             return
         try:
-            await process_job(job_id, stage=stage, client=client, settings=settings, worker_id=worker_id)
+            await process_job(job_id, stage=stage, client=client, settings=settings, worker_id=worker_id, transcriber=transcriber)
         except ApiUnavailable as exc:
             log.error("api unreachable, will redeliver", job_id=job_id, error=str(exc))
             await asyncio.sleep(5)  # avoid a hot redelivery loop while the API is down
@@ -218,3 +243,5 @@ async def run_worker(stage: str, settings: Settings) -> None:
             task.cancel()  # unacknowledged: the broker redelivers it and the API's reconciler recovers the job
     await connection.close()
     await client.aclose()
+    if transcriber is not None and hasattr(transcriber, "aclose"):
+        await transcriber.aclose()

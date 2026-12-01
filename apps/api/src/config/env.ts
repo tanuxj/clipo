@@ -120,6 +120,13 @@ const schema = z.object({
   /** Audio is cut into chunks of at most this many seconds (spec section 7, stage 3). */
   AUDIO_CHUNK_SECONDS: z.coerce.number().int().min(60).max(3600).default(1200),
   PROCESSING_RECONCILER_ENABLED: booleanString.default(true),
+  /**
+   * Adds the transcription stage after audio extraction. Needs a running transcription worker with an ElevenLabs key
+   * (the key lives on the worker, never here). When off, videos are READY after audio extraction.
+   */
+  TRANSCRIPTION_ENABLED: booleanString.default(false),
+  /** Extra audio on each side of an internal chunk boundary so a word cut by a boundary is complete in a neighbour. */
+  AUDIO_CHUNK_OVERLAP_SECONDS: z.coerce.number().min(0).max(30).default(4),
 
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15_000),
 

@@ -77,6 +77,10 @@ class JobApiClient:
         )
         return bool(data.get("continue"))
 
+    async def submit_chunk(self, job_id: str, worker_id: str, attempt: int, index: int, body: dict) -> dict:
+        """Stores one transcribed chunk now, so a retry of the job does not pay for it again."""
+        return await self._post(f"/jobs/{job_id}/chunks/{index}", {"workerId": worker_id, "attempt": attempt, **body})
+
     async def complete(self, job_id: str, worker_id: str, attempt: int, result: dict) -> dict:
         return await self._post(f"/jobs/{job_id}/complete", {"workerId": worker_id, "attempt": attempt, "result": result})
 

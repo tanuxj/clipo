@@ -29,6 +29,7 @@ export function VideoList({ data, isPending, isError, onPage, showProject = fals
   const ws = useActiveWorkspace();
   const remove = useDeleteVideo();
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [seek, setSeek] = useState<{ seconds: number; nonce: number } | undefined>();
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const canEdit = ws ? hasRoleAtLeast(ws.role, 'EDITOR') : false;
@@ -56,7 +57,7 @@ export function VideoList({ data, isPending, isError, onPage, showProject = fals
 
   return (
     <div className="space-y-4">
-      {preview && <VideoPlayer videoId={preview.id} title={preview.fileName} onClose={() => setPreviewId(null)} />}
+      {preview && <VideoPlayer videoId={preview.id} title={preview.fileName} seek={seek} onClose={() => setPreviewId(null)} />}
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
 
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
@@ -141,7 +142,14 @@ export function VideoList({ data, isPending, isError, onPage, showProject = fals
               {detailsId === v.id && (
                 <tr className="border-b border-line bg-muted/30 last:border-b-0">
                   <td colSpan={showProject ? 7 : 6}>
-                    <ProcessingPanel video={v} canEdit={canEdit} />
+                    <ProcessingPanel
+                      video={v}
+                      canEdit={canEdit}
+                      onSeek={(seconds) => {
+                        setPreviewId(v.id);
+                        setSeek({ seconds, nonce: Date.now() });
+                      }}
+                    />
                   </td>
                 </tr>
               )}

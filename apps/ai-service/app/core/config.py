@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     shutdown_grace_seconds: float = Field(default=60.0, alias="SHUTDOWN_GRACE_SECONDS", gt=0)
     health_file: str = Field(default="/tmp/clipo-worker-health", alias="WORKER_HEALTH_FILE")
 
+    # ---- transcription (ElevenLabs Scribe) ----
+    # The key lives only on the transcription worker. The API never sees it.
+    elevenlabs_api_key: str = Field(default="", alias="ELEVENLABS_API_KEY")
+    elevenlabs_base_url: str = Field(default="https://api.elevenlabs.io", alias="ELEVENLABS_BASE_URL")
+    elevenlabs_stt_model: str = Field(default="scribe_v2", alias="ELEVENLABS_STT_MODEL")
+    # A synchronous call for a long chunk can take a while; this bounds one HTTP request.
+    transcribe_timeout_seconds: float = Field(default=600.0, alias="TRANSCRIBE_TIMEOUT_SECONDS", gt=0)
+
 
 @lru_cache
 def get_settings() -> Settings:

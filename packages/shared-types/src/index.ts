@@ -139,7 +139,7 @@ export const PROCESSING_STATUSES = ['NOT_STARTED', 'QUEUED', 'PROCESSING', 'READ
 export type ProcessingStatus = (typeof PROCESSING_STATUSES)[number];
 
 /** Stages implemented so far, in order. Later phases append (transcription, scenes, ...). */
-export const PIPELINE_STAGES = ['metadata', 'audio'] as const;
+export const PIPELINE_STAGES = ['metadata', 'audio', 'transcription'] as const;
 export type PipelineStage = (typeof PIPELINE_STAGES)[number];
 
 export interface ProcessingErrorDto {
@@ -179,8 +179,12 @@ export interface VideoMetadataDto {
 
 export interface AudioArtifactDto {
   index: number;
+  /** Where this audio begins in the original (includes the lead-in overlap). */
   startSeconds: number;
   durationSeconds: number;
+  /** The part of the video this chunk is responsible for; neighbouring chunks overlap outside it. */
+  ownedStartSeconds: number;
+  ownedEndSeconds: number;
   sizeBytes: number;
   format: string;
   sampleRate: number;
@@ -195,6 +199,51 @@ export interface ProcessingEventDto {
   createdAt: string;
 }
 
+/** One recognised word. Times are seconds from the start of the ORIGINAL video, never chunk-relative. */
+export interface TranscriptWordDto {
+  /** The word as recognised (punctuation attached by the provider is kept). */
+  t: string;
+  /** Start / end in seconds. */
+  s: number;
+  e: number;
+  /** Recognition confidence 0-1, when the provider reports one. */
+  c: number | null;
+  /** 'e' for a non-speech sound such as (laughter); absent for words. */
+  k?: 'e';
+}
+
+export interface TranscriptSegmentDto {
+  index: number;
+  start: number;
+  end: number;
+  /** Null when speaker labels are unavailable or unreliable for this video. */
+  speaker: string | null;
+  text: string;
+  words: TranscriptWordDto[];
+}
+
+export interface TranscriptSummaryDto {
+  language: string | null;
+  languageProbability: number | null;
+  wordCount: number;
+  segmentCount: number;
+  durationSeconds: number;
+  /** Speaker labels are only trustworthy when the audio went to the provider as ONE chunk. */
+  speakerLabels: boolean;
+  speakerCount: number;
+  provider: string;
+  model: string;
+  createdAt: string;
+}
+
+export interface TranscriptDto {
+  videoId: string;
+  summary: TranscriptSummaryDto;
+  segments: TranscriptSegmentDto[];
+  /** Offset to pass for the next page, or null at the end. */
+  nextOffset: number | null;
+}
+
 export interface VideoProcessingDto {
   videoId: string;
   status: ProcessingStatus;
@@ -205,6 +254,8 @@ export interface VideoProcessingDto {
   stages: ProcessingStageDto[];
   metadata: VideoMetadataDto | null;
   audio: AudioArtifactDto[];
+  /** Present once transcription has finished. */
+  transcript: TranscriptSummaryDto | null;
   events: ProcessingEventDto[];
 }
 

@@ -1,6 +1,6 @@
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import type { Page, PipelineStage, ProcessingStatus, SourceVideoDto, UploadMode, UploadStatus, VideoStatus } from '@clipo/shared-types';
-import { STAGE_WEIGHTS } from '../processing/processing.plan';
+import { stageWeights } from '../processing/processing.plan';
 import { escapeLike, offsetOf } from '../../common/utils/pagination';
 import type { SourceVideo, VideoUpload } from '../../database/models';
 import type { UploadRecord, VideoRecord } from './videos.types';
@@ -90,16 +90,17 @@ const toUploadRecord = (r: UploadRow): UploadRecord => ({
 });
 
 /** The stage weights from processing.plan, as a SQL CASE, so list and detail views agree on progress. */
-const STAGE_WEIGHT_SQL = `(CASE j.stage ${Object.entries(STAGE_WEIGHTS)
-  .map(([stage, weight]) => `WHEN '${stage}' THEN ${weight}`)
-  .join(' ')} ELSE 0 END)`;
+const stageWeightSql = (transcription: boolean) =>
+  `(CASE j.stage ${Object.entries(stageWeights(transcription))
+    .map(([stage, weight]) => `WHEN '${stage}' THEN ${weight}`)
+    .join(' ')} ELSE 0 END)`;
 
-const VIDEO_SELECT = `
+const videoSelect = (transcription: boolean) => `
   SELECT v.id, v.workspace_id, v.project_id, p.name AS project_name, v.file_name, v.content_type,
          v.size_bytes, v.status, v.error_message, v.created_at, v.uploaded_at,
          v.processing_status, v.processing_error_code, v.processing_error, v.processing_error_stage,
          v.processing_error_retryable, m.duration_seconds,
-         (SELECT COALESCE(SUM(${STAGE_WEIGHT_SQL} * (CASE WHEN j.status = 'COMPLETED' THEN 100 ELSE j.progress END) / 100.0), 0)::int
+         (SELECT COALESCE(SUM(${stageWeightSql(transcription)} * (CASE WHEN j.status = 'COMPLETED' THEN 100 ELSE j.progress END) / 100.0), 0)::int
             FROM processing_jobs j WHERE j.source_video_id = v.id AND j.run = v.processing_run) AS processing_progress
     FROM source_videos v
     JOIN projects p ON p.id = v.project_id
@@ -125,7 +126,12 @@ export class VideosRepository {
   constructor(
     private readonly models: { SourceVideo: typeof SourceVideo; VideoUpload: typeof VideoUpload },
     private readonly sequelize: Sequelize,
-  ) {}
+    private readonly transcriptionEnabled = false,
+  ) {
+    this.VIDEO_SELECT = videoSelect(transcriptionEnabled);
+  }
+
+  private readonly VIDEO_SELECT: string;
 
   async createWithUpload(
     input: {
@@ -190,7 +196,7 @@ export class VideosRepository {
         AND (:like::text IS NULL OR v.file_name ILIKE :like::text)`;
 
     const rows = await this.sequelize.query<VideoRow>(
-      `${VIDEO_SELECT} ${where} ORDER BY v.created_at DESC, v.id LIMIT :limit OFFSET :offset`,
+      `${this.VIDEO_SELECT} ${where} ORDER BY v.created_at DESC, v.id LIMIT :limit OFFSET :offset`,
       { replacements, type: QueryTypes.SELECT },
     );
     const [counted] = await this.sequelize.query<{ total: number }>(
@@ -202,7 +208,7 @@ export class VideosRepository {
 
   async findVideoDto(workspaceId: string, videoId: string): Promise<SourceVideoDto | null> {
     const rows = await this.sequelize.query<VideoRow>(
-      `${VIDEO_SELECT} WHERE v.workspace_id = :workspaceId AND v.id = :videoId`,
+      `${this.VIDEO_SELECT} WHERE v.workspace_id = :workspaceId AND v.id = :videoId`,
       { replacements: { workspaceId, videoId }, type: QueryTypes.SELECT },
     );
     return rows[0] ? toVideoDto(rows[0]) : null;

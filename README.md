@@ -5,7 +5,7 @@ Full product and engineering spec: [`ai_video_repurposing_saas_complete_spec.md`
 
 ## Status
 
-**Phases 1-5 are done** (foundation, auth and workspaces, projects and uploads, billing, ingestion). Transcription and
+**Phases 1-6 are done** (foundation, auth and workspaces, projects and uploads, billing, ingestion, transcription). Scenes and
 everything after it is not built yet; see [`int.md`](./int.md) for what is and isn't done, and [`docs/API.md`](./docs/API.md) for the API.
 
 | Area | State |
@@ -15,7 +15,7 @@ everything after it is not built yet; see [`int.md`](./int.md) for what is and i
 | Queue | RabbitMQ topology (per-stage durable queue + retry + dead-letter) and a transactional outbox relay |
 | Cache / rate limit | Redis |
 | Object storage | R2-ready S3 adapter; local dev/tests use an S3-compatible container. **Not yet run against real R2** |
-| AI service and workers (Python) | FastAPI health endpoints, plus the ingestion workers: FFprobe inspection and chunked audio extraction with live progress, retries, cancellation and crash recovery. Docs: [`docs/PIPELINE.md`](./docs/PIPELINE.md) |
+| AI service and workers (Python) | FastAPI health endpoints, plus the ingestion workers: FFprobe inspection and chunked audio extraction with live progress, retries, cancellation and crash recovery. Transcription (ElevenLabs Scribe, opt-in) with per-chunk saving, overlap-safe merging and SRT/VTT/TXT export; **not yet run against the real ElevenLabs API**. Docs: [`docs/PIPELINE.md`](./docs/PIPELINE.md) |
 | Auth and tenancy | Register/login/logout, rotating refresh tokens with theft detection, CSRF, workspaces with roles, cross-tenant isolation tests |
 | Projects and uploads | Projects CRUD, direct-to-bucket uploads (single + multipart, resume, cancel, verification), video library and preview. Docs: [`docs/STORAGE.md`](./docs/STORAGE.md) |
 | Billing and usage | Basic/Pro/Agency (no free plan), Dodo hosted checkout, signed-webhook activation, plan change/cancel, payment history, quota gating, reserve/settle/release usage ledger. **Not yet run against real Dodo.** Docs: [`docs/BILLING.md`](./docs/BILLING.md) |

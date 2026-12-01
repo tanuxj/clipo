@@ -1,7 +1,6 @@
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import { z } from 'zod';
 import {
-  PIPELINE_STAGES,
   type AudioArtifactDto,
   type PipelineStage,
   type ProcessingErrorDto,
@@ -14,18 +13,24 @@ import {
 import { AppError, ConflictError, NotFoundError } from '../../common/errors';
 import { enqueueOutboxEvent } from '../../common/events/outbox-enqueue';
 import { getLogger } from '../../common/logger/logger';
+import { InvalidWordsError } from '../transcripts/transcript.logic';
+import { chunkBodySchema, type TranscriptsService } from '../transcripts/transcripts.service';
 import { audioChunkKey, audioPrefix } from '../../integrations/storage/storage.keys';
 import { StorageError, type StorageProvider } from '../../integrations/storage/storage.types';
 import type { EntitlementsService } from '../billing/entitlements.service';
 import { USAGE_METRICS, type UsageService } from '../billing/usage.service';
 import type { WorkspaceContext } from '../workspaces/workspaces.types';
-import { overallProgress, planAudioChunks, retryDelayMs, type AudioChunkPlan } from './processing.plan';
+import { activeStages, overallProgress, planAudioChunks, retryDelayMs, type AudioChunkPlan } from './processing.plan';
 
 export interface ProcessingConfig {
   maxAttempts: number;
   stallSeconds: number;
   maxVideoDurationSeconds: number;
   audioChunkSeconds: number;
+  /** Extra audio on each side of an internal chunk boundary (only used when transcription is on). */
+  audioOverlapSeconds: number;
+  /** When off, a video is READY after audio extraction and no transcription job is ever queued. */
+  transcriptionEnabled: boolean;
   /** Lifetime of the signed URLs handed to workers. */
   workerUrlTtlSeconds: number;
 }
@@ -148,6 +153,7 @@ export class ProcessingService {
       storage: StorageProvider;
       usage: UsageService;
       entitlements: EntitlementsService;
+      transcripts: TranscriptsService;
       config: ProcessingConfig;
     },
   ) {}
@@ -174,6 +180,7 @@ export class ProcessingService {
     );
     if (!video) throw new NotFoundError('Video not found');
     const run = video.processing_run;
+    await this.sql.query(`DELETE FROM transcript_chunks WHERE source_video_id = :videoId`, { replacements: { videoId }, transaction: tx });
 
     const [job] = await this.sql.query<{ id: string }>(
       `INSERT INTO processing_jobs (workspace_id, source_video_id, stage, run, max_attempts)
@@ -291,6 +298,30 @@ export class ProcessingService {
     const inputUrl = await storage.getWorkerUrl('GET', video.storage_key, { expiresInSeconds: config.workerUrlTtlSeconds });
     if (job.stage === 'metadata') return { inputUrl, expectedSizeBytes: Number(video.size_bytes) };
 
+    if (job.stage === 'transcription') {
+      const artifacts = await this.sql.query<{ chunk_index: number; start_seconds: string; duration_seconds: string; storage_key: string }>(
+        `SELECT chunk_index, start_seconds, duration_seconds, storage_key FROM media_artifacts
+          WHERE source_video_id = :videoId AND kind = 'AUDIO' AND run = :run ORDER BY chunk_index`,
+        { replacements: { videoId: video.id, run: job.run }, type: QueryTypes.SELECT },
+      );
+      if (!artifacts.length) throw new Error('no audio to transcribe');
+      const done = await this.deps.transcripts.doneChunks(video.id, job.run);
+      return {
+        chunks: await Promise.all(
+          artifacts.map(async (a) => ({
+            index: a.chunk_index,
+            startSeconds: Number(a.start_seconds),
+            durationSeconds: Number(a.duration_seconds),
+            // Chunks already transcribed are not sent again: the provider bills per audio minute.
+            done: done.has(a.chunk_index),
+            downloadUrl: done.has(a.chunk_index)
+              ? null
+              : await storage.getWorkerUrl('GET', a.storage_key, { expiresInSeconds: config.workerUrlTtlSeconds }),
+          })),
+        ),
+      };
+    }
+
     const chunks = job.input?.chunks;
     if (!chunks?.length) throw new Error('audio job has no chunk plan');
     const withUrls = await Promise.all(
@@ -325,9 +356,114 @@ export class ProcessingService {
   async completeJob(jobId: string, claim: Claim, result: unknown): Promise<{ status: 'completed' | 'failed' }> {
     const job = await this.requireClaimed(jobId, claim);
     const video = (await this.findVideo(job.source_video_id))!;
-    return job.stage === 'metadata'
-      ? this.completeMetadata(job, video, claim, result)
-      : this.completeAudio(job, video, claim, result);
+    if (job.stage === 'metadata') return this.completeMetadata(job, video, claim, result);
+    if (job.stage === 'audio') return this.completeAudio(job, video, claim, result);
+    return this.completeTranscription(job, video, claim);
+  }
+
+  /**
+   * One transcribed chunk. Stored immediately so a retry of this job (after a crash or a provider hiccup) skips
+   * it instead of paying for the same audio twice. Fenced like every other worker call.
+   */
+  async submitChunk(jobId: string, claim: Claim, index: number, raw: unknown): Promise<{ stored: true }> {
+    const job = await this.requireClaimed(jobId, claim);
+    if (job.stage !== 'transcription') throw new AppError(409, 'WRONG_STAGE', 'This job does not accept transcript chunks.');
+    const parsed = chunkBodySchema.safeParse(raw);
+    if (!parsed.success) throw new AppError(422, 'VALIDATION_ERROR', 'The transcript chunk is malformed.');
+
+    const [plan] = await this.sql.query<{ start_seconds: string; duration_seconds: string; owned_start_seconds: string; owned_end_seconds: string }>(
+      `SELECT start_seconds, duration_seconds, owned_start_seconds, owned_end_seconds FROM media_artifacts
+        WHERE source_video_id = :videoId AND kind = 'AUDIO' AND run = :run AND chunk_index = :index`,
+      { replacements: { videoId: job.source_video_id, run: job.run, index }, type: QueryTypes.SELECT },
+    );
+    if (!plan) throw new NotFoundError('No such audio chunk');
+    try {
+      await this.deps.transcripts.storeChunk(
+        { workspaceId: job.workspace_id, videoId: job.source_video_id, run: job.run },
+        {
+          index,
+          startSeconds: Number(plan.start_seconds),
+          durationSeconds: Number(plan.duration_seconds),
+          ownedStartSeconds: Number(plan.owned_start_seconds),
+          ownedEndSeconds: Number(plan.owned_end_seconds),
+        },
+        parsed.data,
+      );
+    } catch (err) {
+      if (err instanceof InvalidWordsError) throw new AppError(422, 'INVALID_TRANSCRIPT', `The transcript chunk was rejected: ${err.message}.`);
+      throw err;
+    }
+    return { stored: true };
+  }
+
+  private async completeTranscription(job: JobRow, video: VideoRow, claim: Claim): Promise<{ status: 'completed' | 'failed' }> {
+    const [meta] = await this.sql.query<{ duration_seconds: string }>(
+      `SELECT duration_seconds FROM video_metadata WHERE source_video_id = :videoId`,
+      { replacements: { videoId: video.id }, type: QueryTypes.SELECT },
+    );
+    const durationSeconds = Number(meta?.duration_seconds ?? 0);
+
+    // Every chunk must be in before we charge: a job that will be retried must not have settled the quota already
+    // (settling is idempotent, so a retried completion cannot double-charge, but it also cannot be undone).
+    const [{ n: planned } = { n: 0 }] = await this.sql.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM media_artifacts WHERE source_video_id = :videoId AND kind = 'AUDIO' AND run = :run`,
+      { replacements: { videoId: video.id, run: job.run }, type: QueryTypes.SELECT },
+    );
+    const received = (await this.deps.transcripts.doneChunks(video.id, job.run)).size;
+    if (planned === 0 || received < planned) {
+      await this.failJob(job.id, claim, {
+        code: 'CHUNKS_MISSING',
+        message: `Only ${received} of ${planned} transcript chunks were received.`,
+        retryable: true,
+      });
+      return { status: 'failed' };
+    }
+    await this.settleUsage(video, durationSeconds);
+
+    let missing: number[] | null = null;
+    let summary = { wordCount: 0, segmentCount: 0 };
+    await this.sql.transaction(async (tx) => {
+      const merged = await this.deps.transcripts.finalize(tx, {
+        workspaceId: video.workspace_id,
+        videoId: video.id,
+        run: job.run,
+        durationSeconds,
+      });
+      if ('missing' in merged) {
+        missing = merged.missing;
+        return;
+      }
+      summary = merged;
+      await this.finishJob(job.id, 'COMPLETED', tx);
+      await this.sql.query(
+        `UPDATE source_videos SET processing_status = 'READY', updated_at = now() WHERE id = :videoId AND processing_run = :run`,
+        { replacements: { videoId: video.id, run: job.run }, transaction: tx },
+      );
+      await this.event(tx, {
+        workspaceId: video.workspace_id,
+        videoId: video.id,
+        jobId: job.id,
+        run: job.run,
+        stage: 'transcription',
+        type: 'completed',
+        message: summary.wordCount ? `Transcribed ${summary.wordCount.toLocaleString('en-US')} words` : 'Transcribed: no speech was detected',
+      });
+    });
+    if (missing) {
+      await this.failJob(job.id, claim, {
+        code: 'CHUNKS_MISSING',
+        message: `Transcript chunks ${(missing as number[]).join(', ')} were not received.`,
+        retryable: true,
+      });
+      return { status: 'failed' };
+    }
+    return { status: 'completed' };
+  }
+
+  /** Records the real processing time against the quota reservation made after probing. Idempotent. */
+  private async settleUsage(video: VideoRow, durationSeconds: number): Promise<void> {
+    if (!video.usage_reservation_id) return;
+    await this.deps.usage.settle(video.workspace_id, video.usage_reservation_id, Math.ceil(durationSeconds));
   }
 
   private async requireClaimed(jobId: string, claim: Claim): Promise<JobRow> {
@@ -383,7 +519,7 @@ export class ProcessingService {
       throw err;
     }
 
-    const chunks = planAudioChunks(probe.durationSeconds, config.audioChunkSeconds);
+    const chunks = planAudioChunks(probe.durationSeconds, config.audioChunkSeconds, config.transcriptionEnabled ? config.audioOverlapSeconds : 0);
     await this.sql.transaction(async (tx) => {
       await this.saveProbe(job, probe, tx);
       await this.finishJob(job.id, 'COMPLETED', tx);
@@ -487,13 +623,14 @@ export class ProcessingService {
       }
     }
 
-    // Billing: settle the real processing time (idempotent, so a retried completion cannot double-charge).
-    if (video.usage_reservation_id) {
+    // Without transcription this is the last stage, so settle the real processing time now (idempotent, so a
+    // retried completion cannot double-charge). With transcription, settling waits until the transcript exists.
+    if (!this.deps.config.transcriptionEnabled) {
       const [meta] = await this.sql.query<{ duration_seconds: string }>(
         `SELECT duration_seconds FROM video_metadata WHERE source_video_id = :videoId`,
         { replacements: { videoId: video.id }, type: QueryTypes.SELECT },
       );
-      await this.deps.usage.settle(video.workspace_id, video.usage_reservation_id, Math.ceil(Number(meta?.duration_seconds ?? 0)));
+      await this.settleUsage(video, Number(meta?.duration_seconds ?? 0));
     }
 
     await this.sql.transaction(async (tx) => {
@@ -504,8 +641,10 @@ export class ProcessingService {
       for (const chunk of plan) {
         await this.sql.query(
           `INSERT INTO media_artifacts (workspace_id, source_video_id, job_id, kind, run, chunk_index, storage_key,
-                                        start_seconds, duration_seconds, size_bytes, format, sample_rate, channels)
-           VALUES (:workspaceId, :videoId, :jobId, 'AUDIO', :run, :index, :key, :start, :duration, :size, :format, :rate, :channels)`,
+                                        start_seconds, duration_seconds, owned_start_seconds, owned_end_seconds,
+                                        size_bytes, format, sample_rate, channels)
+           VALUES (:workspaceId, :videoId, :jobId, 'AUDIO', :run, :index, :key, :start, :duration, :ownedStart, :ownedEnd,
+                   :size, :format, :rate, :channels)`,
           {
             replacements: {
               workspaceId: video.workspace_id,
@@ -516,6 +655,8 @@ export class ProcessingService {
               key: audioChunkKey(video.workspace_id, video.project_id, video.id, job.run, chunk.index),
               start: chunk.startSeconds,
               duration: chunk.durationSeconds,
+              ownedStart: chunk.ownedStartSeconds,
+              ownedEnd: chunk.ownedEndSeconds,
               size: sizes.get(chunk.index),
               format: result.format,
               rate: result.sampleRate,
@@ -526,10 +667,25 @@ export class ProcessingService {
         );
       }
       await this.finishJob(job.id, 'COMPLETED', tx);
-      await this.sql.query(
-        `UPDATE source_videos SET processing_status = 'READY', updated_at = now() WHERE id = :videoId AND processing_run = :run`,
-        { replacements: { videoId: video.id, run: job.run }, transaction: tx },
-      );
+      if (this.deps.config.transcriptionEnabled) {
+        const [next] = await this.sql.query<{ id: string }>(
+          `INSERT INTO processing_jobs (workspace_id, source_video_id, stage, run, max_attempts)
+           VALUES (:workspaceId, :videoId, 'transcription', :run, :max)
+           ON CONFLICT (source_video_id, stage, run) DO UPDATE SET updated_at = now()
+           RETURNING id`,
+          {
+            replacements: { workspaceId: video.workspace_id, videoId: video.id, run: job.run, max: this.deps.config.maxAttempts },
+            type: QueryTypes.SELECT,
+            transaction: tx,
+          },
+        );
+        await this.publishJob(next!.id, 'transcription', { workspaceId: video.workspace_id, videoId: video.id }, tx);
+      } else {
+        await this.sql.query(
+          `UPDATE source_videos SET processing_status = 'READY', updated_at = now() WHERE id = :videoId AND processing_run = :run`,
+          { replacements: { videoId: video.id, run: job.run }, transaction: tx },
+        );
+      }
       await this.event(tx, {
         workspaceId: video.workspace_id,
         videoId: video.id,
@@ -592,7 +748,13 @@ export class ProcessingService {
           WHERE id = :jobId AND status IN ('PROCESSING','RETRYING') RETURNING id`,
         { replacements: { jobId: job.id, code: failure.code, message }, type: QueryTypes.SELECT, transaction: tx },
       );
-      if (rows.length) await this.failVideo(job, video, { code: failure.code, message, retryable: failure.retryable }, tx);
+      if (rows.length) {
+        await this.failVideo(job, video, { code: failure.code, message, retryable: failure.retryable }, tx);
+        await this.sql.query(`DELETE FROM transcript_chunks WHERE source_video_id = :videoId AND run = :run`, {
+          replacements: { videoId: video.id, run: job.run },
+          transaction: tx,
+        });
+      }
     });
     await this.releaseReservation(video);
     await this.removeAudioObjects(video, job.run);
@@ -670,6 +832,10 @@ export class ProcessingService {
                 processing_error_stage = NULL, processing_error_retryable = false, updated_at = now() WHERE id = :videoId`,
         { replacements: { videoId }, transaction: tx },
       );
+      await this.sql.query(`DELETE FROM transcript_chunks WHERE source_video_id = :videoId AND run = :run`, {
+        replacements: { videoId, run: locked.processing_run },
+        transaction: tx,
+      });
       await this.event(tx, { workspaceId: ctx.workspaceId, videoId, run: locked.processing_run, type: 'cancelled', message: 'Processing was cancelled' });
       return { run: locked.processing_run };
     });
@@ -747,7 +913,7 @@ export class ProcessingService {
       `SELECT * FROM processing_jobs WHERE source_video_id = :videoId AND run = :run`,
       { replacements: { videoId, run: video.processing_run }, type: QueryTypes.SELECT },
     );
-    const stages: ProcessingStageDto[] = PIPELINE_STAGES.map((stage) => {
+    const stages: ProcessingStageDto[] = activeStages(this.deps.config.transcriptionEnabled).map((stage) => {
       const j = jobs.find((x) => x.stage === stage);
       return {
         stage,
@@ -777,12 +943,13 @@ export class ProcessingService {
     return {
       videoId,
       status: video.processing_status,
-      progress: video.processing_status === 'READY' ? 100 : overallProgress(stages.map((s) => ({ stage: s.stage, status: s.status, progress: s.progress }))),
+      progress: video.processing_status === 'READY' ? 100 : overallProgress(stages.map((s) => ({ stage: s.stage, status: s.status, progress: s.progress })), this.deps.config.transcriptionEnabled),
       run: video.processing_run,
       error: toError(video),
       stages,
       metadata: meta ? toMetadata(meta) : null,
       audio: audio.map(toAudio),
+      transcript: await this.deps.transcripts.summary(ctx.workspaceId, videoId),
       events: events.reverse().map(toEvent),
     };
   }
@@ -905,6 +1072,8 @@ function toAudio(r: Record<string, unknown>): AudioArtifactDto {
     index: Number(r.chunk_index),
     startSeconds: Number(r.start_seconds),
     durationSeconds: Number(r.duration_seconds),
+    ownedStartSeconds: Number(r.owned_start_seconds),
+    ownedEndSeconds: Number(r.owned_end_seconds),
     sizeBytes: Number(r.size_bytes),
     format: String(r.format),
     sampleRate: Number(r.sample_rate),

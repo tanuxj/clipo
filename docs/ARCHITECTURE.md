@@ -8,8 +8,8 @@ Browser ──> Nginx ──> web (Next.js)
                           │ ├────────> Redis        (cache, locks, rate limits)
                           │ └────────> outbox ──> RabbitMQ ──> workers (Python)
                           └ (signed URLs) ──> Cloudflare R2  [milestone 3]
-metadata-worker, audio-worker (Python): probing and audio extraction  [phase 5, see docs/PIPELINE.md]
-workers later: transcription, scenes, highlights, rendering [phases 6-9]
+metadata-worker, audio-worker, transcription-worker (Python)  [phases 5-6, see docs/PIPELINE.md]
+workers later: scenes, highlights, rendering [phases 7-9]
 ```
 
 ## Boundaries
