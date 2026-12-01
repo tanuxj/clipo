@@ -1,5 +1,6 @@
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
-import type { Page, SourceVideoDto, UploadMode, UploadStatus, VideoStatus } from '@clipo/shared-types';
+import type { Page, PipelineStage, ProcessingStatus, SourceVideoDto, UploadMode, UploadStatus, VideoStatus } from '@clipo/shared-types';
+import { STAGE_WEIGHTS } from '../processing/processing.plan';
 import { escapeLike, offsetOf } from '../../common/utils/pagination';
 import type { SourceVideo, VideoUpload } from '../../database/models';
 import type { UploadRecord, VideoRecord } from './videos.types';
@@ -16,6 +17,13 @@ interface VideoRow {
   error_message: string | null;
   created_at: Date;
   uploaded_at: Date | null;
+  processing_status: ProcessingStatus;
+  processing_progress: number;
+  processing_error_code: string | null;
+  processing_error: string | null;
+  processing_error_stage: PipelineStage | null;
+  processing_error_retryable: boolean;
+  duration_seconds: string | null;
 }
 
 interface UploadRow {
@@ -49,6 +57,17 @@ const toVideoDto = (r: VideoRow): SourceVideoDto => ({
   errorMessage: r.error_message,
   createdAt: r.created_at.toISOString(),
   uploadedAt: r.uploaded_at ? r.uploaded_at.toISOString() : null,
+  processingStatus: r.processing_status,
+  processingProgress: r.processing_status === 'READY' ? 100 : r.processing_progress,
+  processingError: r.processing_error_code
+    ? {
+        code: r.processing_error_code,
+        message: r.processing_error ?? 'Processing failed.',
+        stage: r.processing_error_stage,
+        retryable: r.processing_error_retryable,
+      }
+    : null,
+  durationSeconds: r.duration_seconds === null ? null : Number(r.duration_seconds),
 });
 
 const toUploadRecord = (r: UploadRow): UploadRecord => ({
@@ -70,11 +89,21 @@ const toUploadRecord = (r: UploadRow): UploadRecord => ({
   updatedAt: r.updated_at,
 });
 
+/** The stage weights from processing.plan, as a SQL CASE, so list and detail views agree on progress. */
+const STAGE_WEIGHT_SQL = `(CASE j.stage ${Object.entries(STAGE_WEIGHTS)
+  .map(([stage, weight]) => `WHEN '${stage}' THEN ${weight}`)
+  .join(' ')} ELSE 0 END)`;
+
 const VIDEO_SELECT = `
   SELECT v.id, v.workspace_id, v.project_id, p.name AS project_name, v.file_name, v.content_type,
-         v.size_bytes, v.status, v.error_message, v.created_at, v.uploaded_at
+         v.size_bytes, v.status, v.error_message, v.created_at, v.uploaded_at,
+         v.processing_status, v.processing_error_code, v.processing_error, v.processing_error_stage,
+         v.processing_error_retryable, m.duration_seconds,
+         (SELECT COALESCE(SUM(${STAGE_WEIGHT_SQL} * (CASE WHEN j.status = 'COMPLETED' THEN 100 ELSE j.progress END) / 100.0), 0)::int
+            FROM processing_jobs j WHERE j.source_video_id = v.id AND j.run = v.processing_run) AS processing_progress
     FROM source_videos v
-    JOIN projects p ON p.id = v.project_id`;
+    JOIN projects p ON p.id = v.project_id
+    LEFT JOIN video_metadata m ON m.source_video_id = v.id`;
 
 const UPLOAD_SELECT = `
   SELECT u.id AS upload_id, u.workspace_id, v.id AS video_id, v.project_id, v.uploaded_by, v.file_name,

@@ -1,30 +1,12 @@
-import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
+import { QueryTypes, type Sequelize } from 'sequelize';
 import type { QueueStage } from '@clipo/shared-types';
 import { getLogger } from '../logger/logger';
 import { publishToStage } from '../queues/rabbitmq';
-import { OutboxEvent } from '../../database/models';
 
 const MAX_ATTEMPTS = 10;
 const BATCH_SIZE = 50;
 
-export interface NewOutboxEvent {
-  aggregateType: string;
-  aggregateId: string;
-  topic: QueueStage;
-  payload: object;
-}
-
-/**
- * Call inside the same transaction as the state change so the event commits (or
- * rolls back) atomically with it. Never publish to RabbitMQ directly from a
- * request handler.
- */
-export async function enqueueOutboxEvent(
-  event: NewOutboxEvent,
-  transaction: Transaction,
-): Promise<OutboxEvent> {
-  return OutboxEvent.create({ ...event }, { transaction });
-}
+export { enqueueOutboxEvent, type NewOutboxEvent } from './outbox-enqueue';
 
 interface PendingRow {
   id: string;

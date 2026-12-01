@@ -93,6 +93,12 @@ services:
       REDIS_URL: redis://redis:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-clipo}:${RABBITMQ_PASSWORD:-clipo}@rabbitmq:5672
       SENTRY_DSN: ${SENTRY_API_DSN:-}
+      # Shared secret between the API and the pipeline workers (>= 32 chars). Generate: openssl rand -base64 48
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
+      PROCESSING_MAX_ATTEMPTS: ${PROCESSING_MAX_ATTEMPTS:-3}
+      WORKER_STALL_SECONDS: ${WORKER_STALL_SECONDS:-300}
+      MAX_VIDEO_DURATION_SECONDS: ${MAX_VIDEO_DURATION_SECONDS:-14400}
+      AUDIO_CHUNK_SECONDS: ${AUDIO_CHUNK_SECONDS:-1200}
       # Storage: defaults target the local s3 container. For real R2 set all R2_* in .env and
       # override COMPOSE_R2_ENDPOINT to your https endpoint.
       R2_ENDPOINT: ${COMPOSE_R2_ENDPOINT:-http://s3:9000}
@@ -157,6 +163,43 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+
+  # Pipeline workers (spec section 17): one process type per stage, each with its own concurrency, because
+  # probing is light and audio extraction is CPU-bound. They talk to the API's internal protocol; they hold
+  # no database or storage credentials (storage access is via short-lived signed URLs from the API).
+  metadata-worker: &worker
+    profiles: [apps]
+    build:
+      context: apps/ai-service
+    command: ["python", "-m", "app.workers.main", "--stage", "metadata"]
+    <<: *restart
+    environment: &worker_env
+      ENVIRONMENT: production
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-clipo}:${RABBITMQ_PASSWORD:-clipo}@rabbitmq:5672
+      INTERNAL_API_URL: http://api:4000/internal/v1
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
+      WORKER_CONCURRENCY: ${METADATA_WORKER_CONCURRENCY:-4}
+    depends_on:
+      api:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck: &worker_health
+      # The consume loop touches this file every 10 s; stale means the worker is wedged.
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/clipo-worker-health')<45 else 1)"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 70s
+
+  audio-worker:
+    <<: *worker
+    command: ["python", "-m", "app.workers.main", "--stage", "audio"]
+    environment:
+      <<: *worker_env
+      WORKER_CONCURRENCY: ${AUDIO_WORKER_CONCURRENCY:-2}
+    healthcheck: *worker_health
 
   web:
     profiles: [apps]

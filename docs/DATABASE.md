@@ -51,6 +51,18 @@ requests cannot both claim the same transition. Every repository query takes `wo
 | `usage_ledger` | append-only settled usage per period; unique `idempotency_key` (`settle:<reservation>`) |
 | `audit_logs` | who did what (billing actions so far) |
 
+## Schema added in phase 5 (processing)
+
+| Table / change | Notes |
+| --- | --- |
+| `source_videos` (new columns) | `processing_status` (`NOT_STARTED/QUEUED/PROCESSING/READY/FAILED/CANCELLED`), `processing_run`, `processing_error_*` (code, message, stage, retryable), `usage_reservation_id` |
+| `processing_jobs` | one row per video, stage and run; unique `(source_video_id, stage, run)`; `attempt` / `max_attempts`, `worker_id` + `attempt` fence worker calls, `heartbeat_at`, `input` (the audio chunk plan); partial index over in-flight jobs for the reconciler |
+| `processing_events` | append-only log shown in the UI (queued, started, retrying, completed, failed, cancelled) |
+| `video_metadata` | one row per video: the validated FFprobe result (raw tags are never stored) |
+| `media_artifacts` | extracted audio chunks: key, exact `start_seconds` / `duration_seconds`, size, format; unique `(source_video_id, kind, run, chunk_index)` |
+
+Deleting a video cascades to all of these; its objects under `.../audio/{videoId}/` are removed from storage first.
+
 ## Rules for new tables
 
 - Workspace-owned data carries `workspace_id` (indexed) and is only ever queried through a repository that

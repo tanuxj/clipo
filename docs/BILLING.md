@@ -19,8 +19,7 @@ example quotas; Basic reuses its lowest tier, and storage is an addition). Chang
 | Storage | 25 GB | 100 GB | 500 GB |
 | Monthly / yearly (placeholder, USD) | 19 / 190 | 49 / 490 | 149 / 1,490 |
 
-Enforced today: active subscription, project count, storage, and processing minutes (via reservations, used from the
-ingestion phase). Not yet enforceable because the features do not exist: export quality, brand kits, team members.
+Enforced today: active subscription, project count, storage, and processing minutes (reserved after probing, settled after audio extraction). Not yet enforceable because the features do not exist: export quality, brand kits, team members.
 
 ## Setting up Dodo
 
@@ -96,7 +95,7 @@ outage without locking out payers immediately). A scheduled cancellation keeps a
 Quantities are integers (seconds). Every step is idempotent: the same `idempotencyKey` returns the same reservation, settling twice
 writes one ledger row, releasing twice is a no-op. Operations for one workspace are serialised with a Postgres advisory lock, so
 concurrent jobs cannot all fit under the same remaining quota (tested with 6 simultaneous reservations: exactly 3 succeed). Usage is counted
-per billing period (the subscription's `current_period_start`), so a renewal starts at zero. Nothing calls `reserve` yet; the ingestion phase will.
+per billing period (the subscription's `current_period_start`), so a renewal starts at zero. Ingestion (phase 5) is the first caller: it reserves the video's duration once the probe succeeds (key `ingest:{videoId}:{run}`), settles it when audio extraction finishes, and releases it on failure, cancel or delete.
 
 ## Audit
 

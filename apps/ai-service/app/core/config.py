@@ -7,13 +7,27 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Validated at startup; a missing/invalid value fails fast with a clear message."""
 
-    model_config = SettingsConfigDict(env_file=None, extra="ignore")
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", populate_by_name=True)
 
     environment: str = Field(default="development", alias="ENVIRONMENT")
     service_name: str = "clipo-ai-service"
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     ffmpeg_path: str = Field(default="ffmpeg", alias="FFMPEG_PATH")
     ffprobe_path: str = Field(default="ffprobe", alias="FFPROBE_PATH")
+
+    # ---- workers ----
+    rabbitmq_url: str = Field(default="amqp://clipo:clipo@localhost:5672", alias="RABBITMQ_URL")
+    # The API's worker protocol (never the public /api). Compose points this at the api service.
+    internal_api_url: str = Field(default="http://localhost:4000/internal/v1", alias="INTERNAL_API_URL")
+    internal_api_token: str = Field(default="", alias="INTERNAL_API_TOKEN")
+    # Jobs this process runs at once. Probing is light; audio extraction is CPU-bound, so keep it low.
+    worker_concurrency: int = Field(default=2, alias="WORKER_CONCURRENCY", ge=1, le=32)
+    probe_timeout_seconds: float = Field(default=60.0, alias="PROBE_TIMEOUT_SECONDS", gt=0)
+    # ffmpeg may run for 300 s plus this many seconds per second of audio before it is killed.
+    ffmpeg_timeout_factor: float = Field(default=0.5, alias="FFMPEG_TIMEOUT_FACTOR", gt=0)
+    heartbeat_seconds: float = Field(default=10.0, alias="HEARTBEAT_SECONDS", gt=0)
+    shutdown_grace_seconds: float = Field(default=60.0, alias="SHUTDOWN_GRACE_SECONDS", gt=0)
+    health_file: str = Field(default="/tmp/clipo-worker-health", alias="WORKER_HEALTH_FILE")
 
 
 @lru_cache

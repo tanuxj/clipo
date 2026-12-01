@@ -12,6 +12,7 @@ import { getLogger } from '../../common/logger/logger';
 import type { Env } from '../../config/env';
 import { originalVideoKey, sanitizeFileName } from '../../integrations/storage/storage.keys';
 import { StorageError, type StorageProvider } from '../../integrations/storage/storage.types';
+import type { ProcessingService } from '../processing/processing.service';
 import type { EntitlementsService } from '../billing/entitlements.service';
 import type { ProjectsRepository } from '../projects/projects.repository';
 import type { VideosRepository } from '../videos/videos.repository';
@@ -60,6 +61,7 @@ export class UploadsService {
       storage: StorageProvider;
       lifecycle: UploadLifecycle;
       entitlements: EntitlementsService;
+      processing: ProcessingService;
     },
   ) {}
 
@@ -248,6 +250,8 @@ export class UploadsService {
       await sequelize.transaction(async (tx) => {
         await videos.transitionUpload(uploadId, ['FINALIZING'], 'COMPLETED', { completedAt: now }, tx);
         await videos.markVideo(record.videoId, { status: 'UPLOADED', uploadedAt: now }, tx);
+        // Same transaction: the processing job and its queue message exist if and only if the upload is complete.
+        await this.deps.processing.enqueueRun(record.workspaceId, record.videoId, tx);
       });
       return this.videoDto(ctx, record);
     } catch (err) {

@@ -1,0 +1,61 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
+import { z } from 'zod';
+import { UnauthorizedError } from '../../common/errors';
+import { validate } from '../../common/middleware/validate';
+import type { ProcessingService } from './processing.service';
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+/** Bearer-token check for the worker API. Compares fixed-length digests so timing reveals nothing. */
+export function requireInternalToken(expected: string): RequestHandler {
+  const expectedDigest = digest(expected);
+  return (req, _res, next) => {
+    const header = req.get('authorization') ?? '';
+    const presented = header.startsWith('Bearer ') ? header.slice(7) : '';
+    if (!presented || !timingSafeEqual(digest(presented), expectedDigest)) return next(new UnauthorizedError());
+    next();
+  };
+}
+
+const jobParams = z.object({ jobId: z.uuid() });
+const claim = { workerId: z.string().min(1).max(128), attempt: z.number().int().min(1) };
+const startBody = z.object({ workerId: claim.workerId });
+const progressBody = z.object({ ...claim, progress: z.number().min(0).max(100) });
+const completeBody = z.object({ ...claim, result: z.unknown() });
+const failBody = z.object({
+  ...claim,
+  code: z.string().min(1).max(64),
+  message: z.string().min(1).max(2000),
+  retryable: z.boolean(),
+});
+
+/**
+ * Worker protocol, mounted at /internal/v1/jobs. Never exposed through the public proxy: nginx only
+ * forwards /api/. The bearer token is the only credential, so these routes sit outside CSRF and rate limits by design.
+ */
+export function createInternalJobsRouter(service: ProcessingService, token: string): Router {
+  const router = Router();
+  router.use(requireInternalToken(token));
+
+  const ok = (res: Response, data: unknown) => res.json({ data });
+  const body = <T>(req: Request) => req.validated.body as T;
+  const jobId = (req: Request) => (req.validated.params as { jobId: string }).jobId;
+
+  router.post('/:jobId/start', validate({ params: jobParams, body: startBody }), async (req, res) =>
+    ok(res, await service.startJob(jobId(req), body<z.infer<typeof startBody>>(req).workerId)),
+  );
+  router.post('/:jobId/progress', validate({ params: jobParams, body: progressBody }), async (req, res) => {
+    const b = body<z.infer<typeof progressBody>>(req);
+    ok(res, await service.reportProgress(jobId(req), { workerId: b.workerId, attempt: b.attempt }, b.progress));
+  });
+  router.post('/:jobId/complete', validate({ params: jobParams, body: completeBody }), async (req, res) => {
+    const b = body<z.infer<typeof completeBody>>(req);
+    ok(res, await service.completeJob(jobId(req), { workerId: b.workerId, attempt: b.attempt }, b.result));
+  });
+  router.post('/:jobId/fail', validate({ params: jobParams, body: failBody }), async (req, res) => {
+    const b = body<z.infer<typeof failBody>>(req);
+    ok(res, await service.failJob(jobId(req), { workerId: b.workerId, attempt: b.attempt }, { code: b.code, message: b.message, retryable: b.retryable }));
+  });
+  return router;
+}

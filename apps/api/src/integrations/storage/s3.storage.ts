@@ -199,12 +199,21 @@ export class S3StorageProvider implements StorageProvider {
     }
   }
 
+  getWorkerUrl(
+    method: 'GET' | 'PUT',
+    key: string,
+    options: { expiresInSeconds?: number; contentType?: string } = {},
+  ): Promise<string> {
+    return this.sign(method, key, options.expiresInSeconds, options.contentType, {}, this.client);
+  }
+
   private async sign(
     method: 'GET' | 'PUT',
     key: string,
     expiresInSeconds?: number,
     contentType?: string,
     extra: { disposition?: string } = {},
+    signer: S3Client = this.signer,
   ): Promise<string> {
     try {
       const command =
@@ -216,7 +225,7 @@ export class S3StorageProvider implements StorageProvider {
               ResponseContentType: contentType,
               ResponseContentDisposition: extra.disposition,
             });
-      return await presign(this.signer, command, { expiresIn: this.expires(expiresInSeconds) });
+      return await presign(signer, command, { expiresIn: this.expires(expiresInSeconds) });
     } catch (err) {
       throw wrap('getSignedUrl', err);
     }

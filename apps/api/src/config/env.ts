@@ -107,6 +107,20 @@ const schema = z.object({
   /** `fake` swaps the Dodo HTTP API for an in-memory stand-in (webhook verification stays real). Never in production. */
   PAYMENTS_MODE: z.enum(['live', 'fake']).default('live'),
 
+  /**
+   * Processing pipeline. Workers (apps/ai-service) call the API's /internal routes with this bearer token; it
+   * is separate from user sessions. Unset = internal routes are not mounted, so jobs stay queued until it is set.
+   */
+  INTERNAL_API_TOKEN: z.string().optional().default(''),
+  PROCESSING_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+  /** A PROCESSING job with no heartbeat for this long is treated as a crashed worker and retried. */
+  WORKER_STALL_SECONDS: z.coerce.number().int().min(30).default(300),
+  /** Longer videos are rejected after probing. */
+  MAX_VIDEO_DURATION_SECONDS: z.coerce.number().int().min(60).default(4 * 3600),
+  /** Audio is cut into chunks of at most this many seconds (spec section 7, stage 3). */
+  AUDIO_CHUNK_SECONDS: z.coerce.number().int().min(60).max(3600).default(1200),
+  PROCESSING_RECONCILER_ENABLED: booleanString.default(true),
+
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15_000),
 
   SENTRY_DSN: z.string().optional().default(''),
@@ -164,6 +178,9 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
     if (env.COOKIE_SECURE === false) problems.push('COOKIE_SECURE must not be false in production');
     if (/change-me|dev-only/i.test(env.ACCESS_TOKEN_SECRET)) {
       problems.push('ACCESS_TOKEN_SECRET still contains a placeholder value');
+    }
+    if (env.INTERNAL_API_TOKEN && (env.INTERNAL_API_TOKEN.length < 32 || /change-me|dev-only/i.test(env.INTERNAL_API_TOKEN))) {
+      problems.push('INTERNAL_API_TOKEN must be at least 32 characters and not a placeholder');
     }
     if (problems.length) throw new EnvValidationError(problems);
   }

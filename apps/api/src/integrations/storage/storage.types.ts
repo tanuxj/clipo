@@ -45,6 +45,15 @@ export interface StorageProvider {
     key: string,
     options?: { expiresInSeconds?: number; contentType?: string },
   ): Promise<string>;
+  /**
+   * Signed URL for a trusted worker inside the private network. Uses the internal endpoint, unlike
+   * getSignedUrl (browser-facing); on Cloudflare R2 the two are the same.
+   */
+  getWorkerUrl(
+    method: 'GET' | 'PUT',
+    key: string,
+    options?: { expiresInSeconds?: number; contentType?: string },
+  ): Promise<string>;
   getDownloadUrl(
     key: string,
     options?: { expiresInSeconds?: number; fileName?: string; inline?: boolean },

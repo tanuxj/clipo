@@ -12,5 +12,7 @@ module.exports = {
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json', diagnostics: true }],
   },
+  // Integration tests move real bytes through real storage; a loaded machine needs more than Jest's 5 s default.
+  testTimeout: 30000,
   clearMocks: true,
 };

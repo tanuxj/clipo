@@ -1,6 +1,6 @@
 # int.md – implementation notes, gaps and test status
 
-Last updated: 2026-12-01 (Phase 4 – billing and usage)
+Last updated: 2026-12-01 (Phase 5 – ingestion pipeline)
 
 ## Implemented and verified
 
@@ -59,6 +59,31 @@ Last updated: 2026-12-01 (Phase 4 – billing and usage)
   lost their plan data; the auth layout's guest guard raced the login/register redirect and always won (so the new post-signup Billing step AND `?next=`
   for any page but the dashboard were silently dropped: fixed with a shared redirect store); payment history did not refresh while waiting on a checkout.
 
+**Phase 5 - ingestion pipeline (2026-12-01)**
+- Jest: 249 tests (16 suites), 48 of them new for the pipeline against real Postgres and a real S3-compatible store, with the
+  Python worker played by the test over the real `/internal` protocol: queued job and outbox event created in the upload's own
+  transaction, token auth, happy path through both stages with real signed-URL uploads, multi-chunk plans, duplicate `start`
+  (one claim wins), fencing (wrong worker, wrong attempt, replayed completion), retry with durable backoff and attempt budget, permanent
+  failure, probe validation (no audio, no video, zero/too-long duration, malformed result), missing and wrong-size chunks, quota
+  exceeded (and retry after upgrading), cancel (worker told to stop, quota released), retry as a new run, role and cross-workspace
+  checks, reconciliation of a stalled worker and of a lost message, delete cleanup, and partial-audio cleanup on cancel/failure/retry.
+- pytest: 74 tests inside the ai-service image with **real ffmpeg/ffprobe**: probe parsing (rotation, fps, cover art, bad durations, no
+  raw tags kept, URL scrubbing), real probing of generated videos (silent, audio-only, truncated, garbage, hostile file name), chunk
+  extraction accuracy and verification, cancellation killing ffmpeg, and `process_job` against a fake API (every outcome reported once).
+- **Real-stack run, 30/30** (`docker compose --profile apps`: nginx -> API -> RabbitMQ -> two worker containers -> RustFS), driven over
+  HTTP: real FFprobe numbers on a generated video, FLAC objects verified in the bucket, 150 s video cut into exact 0/60/120 chunks,
+  silent / truncated / garbage uploads failing permanently on the first attempt, user retry as run 2, 2 h video on Basic stopping with
+  `QUOTA_EXCEEDED` and holding nothing, cancel of a running 2 h extraction killing ffmpeg and ending with an empty bucket, `docker kill`
+  of the audio worker mid-job recovered by the reconciler (about 1 minute with `WORKER_STALL_SECONDS=30`), delete cleaning storage,
+  and `/internal` not reachable through the public proxy.
+- **Real-browser run, 7/7** through nginx on :8080: upload a real video and watch Queued -> Processing -> Ready, details panel with the real
+  probe result and activity log, a silent video failing with a readable reason and a working Retry (run 2), cancelling a running 2 h video
+  from the panel, no console errors.
+- Bugs found by running it for real: cancelling left already-uploaded audio chunks in the bucket (fixed: cleanup on cancel, final failure and retry,
+  plus a delayed sweep for a chunk in flight); the worker only noticed a cancel after a 1% progress change, which on a long video was several
+  chunks late (fixed: progress calls also fire on a timer); the outbox module pulled the RabbitMQ client into every service that wrote an event,
+  which Jest cannot load (split `enqueueOutboxEvent` out); a multipart upload test timed out only when run next to the new suite (Jest timeout raised to 30 s).
+
 ## Not built yet
 
 - **Invitations**, password reset, email verification, profile/password change, workspace deletion, ownership
@@ -67,30 +92,37 @@ Last updated: 2026-12-01 (Phase 4 – billing and usage)
 - Audit log for sensitive actions (`AuditLog` model not created).
 - Session management UI (list/revoke devices); the API revokes sessions but exposes no list endpoint.
 - Plans, quotas and limits on workspaces per user.
-- Ingestion pipeline, transcription, highlights, editor, publishing (phases 5+).
-- **Enqueueing ingestion after upload**: the upload completes and is verified, but no `ingestion` outbox event is written yet
-  because there is no consumer until phase 5 (writing it now would just grow an unread queue). Add it in `UploadsService.complete`.
+- Transcription, scenes, highlights, rendering, editor, publishing (phases 6+).
 - **Real Cloudflare R2**: never exercised. Everything was run against a local S3-compatible container (RustFS). Follow
   "Going live with R2" in `docs/STORAGE.md` and record the result here.
-- Orphan reconciliation between bucket and database; video metadata
-  (duration, codecs: phase 5), thumbnails, and URL import (SSRF-guarded) from the spec.
-- Socket.IO realtime: Nginx route reserved, no server code.
+- Orphan reconciliation between bucket and database; thumbnails (spec stage list; the `thumbnails` queue exists but nothing uses it),
+  and URL import (SSRF-guarded) from the spec.
+- Socket.IO/SSE realtime: Nginx route reserved, no server code. The UI polls every 2 s while something is processing.
 - Sentry: backend init + scrubbing implemented but **untested with a real DSN**; web has no Sentry yet.
 - `packages/api-contracts`, `packages/validation`, and the remaining `docs/*.md` from the spec layout.
-- Queue consumers/workers: only publishing + topology exist.
 - Playwright and failure-injection tests (RabbitMQ/Redis down, etc.).
 
 - **Real Dodo**: nothing has run against Dodo's servers (no credentials). Run `pnpm billing:check`, then a test-mode purchase; record results here.
   Specific unknowns: whether checkout `metadata` reaches the subscription (a fallback and a review path exist), event ordering, and whether
   `subscription.updated` fires on a cancel flag change (cancel does not depend on it).
 - Plan limits and prices are placeholders (spec example quotas; Basic = the spec's lowest tier; storage added). Dodo products must match them.
-- Not enforceable yet because the features do not exist: export quality, brand kits, team members. Nothing calls `UsageService.reserve` until ingestion.
+- Not enforceable yet because the features do not exist: export quality, brand kits, team members. Ingestion is the only caller of `UsageService.reserve` so far.
 - Billing emails (payment failed, receipts, welcome) need Resend; Dodo sends its own receipts. No invoices stored locally (streamed from Dodo on demand).
 - No admin screen for `webhook_events` marked `FAILED` ("needs review"); query the table. No automated reconciliation job for stuck or missing subscriptions.
 - Dispute events (`dispute.*`) are recorded but not acted on. Trials, discount codes, add-ons, seat-based pricing and tax display are not handled.
 - Webhook handler runs inline in the API process; fine at this volume, move behind the queue if processing ever gets slow.
 
 ## Known limitations / decisions to revisit
+
+- **Pipeline (phase 5)** - see `docs/PIPELINE.md` "Known limits". The ones that matter most:
+  - Signed URLs given to workers last 1 hour and all chunk upload URLs are issued when the audio job starts. A job running past an hour would
+    fail its late uploads and retry. **Not measured on a multi-hour source**; the longest run was a 2 h video that was cancelled early, and a 10-minute one that finished.
+  - Retry restarts from the first stage (no stage-level resume).
+  - Usage is settled after audio extraction, so ingestion consumes the processing minutes. Phase 6+ must decide whether to extend or add reservations.
+  - The reconciler and outbox relay run inside the API process; move both to a scheduler worker before running several API instances.
+  - Dead-letter queues receive only malformed messages and there is no replay tool. Failed jobs live in `processing_jobs` (and can be retried by the user).
+  - The web image bakes `NEXT_PUBLIC_API_URL` in at build time; the compose stack needs `/api/v1` and bucket CORS for the :8080 origin (see `DEVELOPMENT.md`).
+  - Worker images were built and run locally; CI runs the Python tests with ffmpeg installed but has not run since this change.
 
 - **Auth cost per request:** every authenticated request does one indexed query (session live and user active)
   in addition to verifying the JWT. That is what makes revocation immediate; cache it in Redis if it ever shows up in profiles.
@@ -100,7 +132,7 @@ Last updated: 2026-12-01 (Phase 4 – billing and usage)
 - **Rate limiting** is Redis-backed and fails open if Redis is down. Credential endpoints: 10/min/IP, which also counts
   successful requests (tight for shared NATs/offices; revisit per-account limits).
 - **Browser tests of uploads depend on bucket CORS** (`pnpm storage:setup`). A missing CORS rule shows up as a generic network error in the tray.
-- **Docker:** the web and ai-service images and the full Nginx stack were not built or run locally (CI builds the images).
+- **Docker:** the api, web and worker images and the full Nginx stack were built and run locally during phase 5 (30/30 API checks and 7/7 browser steps through :8080). CI builds the images but has not run since.
 - **Windows:** `next build` standalone output is opt-in (`NEXT_OUTPUT=standalone`, set in the web Dockerfile) because
   tracing creates symlinks that Windows blocks without Developer Mode. Local Postgres uses port 5436 because 5432 is reserved here.
 - **Versions:** TypeScript pinned to 5.9 (7.x breaks ts-jest/typescript-eslint); jose pinned to 5 (CommonJS). Zod 4,

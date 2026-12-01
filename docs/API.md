@@ -81,7 +81,12 @@ role are always loaded server-side for the authenticated user.
 | `GET /videos?page&pageSize&projectId&status&q` | VIEWER | `status`: `UPLOADING`, `UPLOADED`, `FAILED`, `CANCELLED`. |
 | `GET /videos/:videoId` | VIEWER | |
 | `GET /videos/:videoId/download-url?inline=true` | VIEWER | `{ url, expiresInSeconds }`: a short-lived signed URL. `409 VIDEO_NOT_READY` unless `UPLOADED`. |
-| `DELETE /videos/:videoId` | EDITOR | Cancels an in-progress upload, deletes the stored object, then the row. |
+| `DELETE /videos/:videoId` | EDITOR | Cancels an in-progress upload, removes derived audio and held quota, deletes the stored object, then the row. |
+| `GET /videos/:videoId/processing` | VIEWER | Pipeline state: `status`, `progress` (0-100), `run`, `error` (`code`, `message`, `stage`, `retryable`), per-stage status/progress/attempt, `metadata` (probe result), `audio` chunks and the recent `events`. |
+| `POST /videos/:videoId/processing/cancel` | EDITOR | Stops a queued or running video. `409` if it is not being processed. Held quota is released and partial audio removed. |
+| `POST /videos/:videoId/processing/retry` | EDITOR | Starts a new run for a `FAILED`, `CANCELLED` or `NOT_STARTED` video. `402` without an active plan, `409` if running or already `READY`. |
+
+Video objects also carry `processingStatus`, `processingProgress`, `processingError` and `durationSeconds`.
 
 ### Uploads (`/workspaces/:workspaceId/uploads`) - all require EDITOR
 
@@ -95,6 +100,18 @@ See `docs/STORAGE.md` for the full flow.
 | `POST /uploads/:uploadId/urls` | `{ partNumbers? }` (1-100, required for multipart) -> presigned URL(s) and the headers the browser must send. `409` if not in progress, `410 UPLOAD_EXPIRED`. |
 | `POST /uploads/:uploadId/complete` | Verifies size and file signature. `200` video; `422 UPLOAD_INCOMPLETE` (missing/wrong-size parts, retryable); `409 UPLOAD_NOT_FOUND` (bytes not there yet, retryable); `422 UPLOAD_REJECTED` (terminal: the object is deleted). Idempotent. |
 | `POST /uploads/:uploadId/abort` | `204`. Idempotent. |
+
+### Worker protocol (`/internal/v1/jobs`, not under `/api`)
+
+Used only by the Python workers; authenticated with `Authorization: Bearer $INTERNAL_API_TOKEN`, no cookies or CSRF, and never
+forwarded by the public proxy. Not mounted when `INTERNAL_API_TOKEN` is unset. Full semantics in `docs/PIPELINE.md`.
+
+| Method & path | Body | Returns |
+| --- | --- | --- |
+| `POST /:jobId/start` | `{ workerId }` | `{ action: 'run', attempt, input }` or `{ action: 'skip', reason }` |
+| `POST /:jobId/progress` | `{ workerId, attempt, progress }` | `{ continue }`; `false` means stop (cancelled or taken over) |
+| `POST /:jobId/complete` | `{ workerId, attempt, result }` | `{ status }`; `409 JOB_NOT_ACTIVE` if the worker no longer holds the attempt |
+| `POST /:jobId/fail` | `{ workerId, attempt, code, message, retryable }` | `{ retry, delayMs? }` |
 
 ### Billing (see `docs/BILLING.md`)
 

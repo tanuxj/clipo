@@ -125,6 +125,87 @@ export interface SourceVideoDto {
   errorMessage: string | null;
   createdAt: string;
   uploadedAt: string | null;
+  /** Where the video is in the processing pipeline (separate from the upload status above). */
+  processingStatus: ProcessingStatus;
+  /** 0-100 across the whole pipeline. */
+  processingProgress: number;
+  /** Actionable reason when processingStatus is FAILED. */
+  processingError: ProcessingErrorDto | null;
+  durationSeconds: number | null;
+}
+
+// ---- Processing pipeline (spec section 7: ingestion, metadata, audio) -------------
+export const PROCESSING_STATUSES = ['NOT_STARTED', 'QUEUED', 'PROCESSING', 'READY', 'FAILED', 'CANCELLED'] as const;
+export type ProcessingStatus = (typeof PROCESSING_STATUSES)[number];
+
+/** Stages implemented so far, in order. Later phases append (transcription, scenes, ...). */
+export const PIPELINE_STAGES = ['metadata', 'audio'] as const;
+export type PipelineStage = (typeof PIPELINE_STAGES)[number];
+
+export interface ProcessingErrorDto {
+  code: string;
+  message: string;
+  stage: PipelineStage | null;
+  /** True when retrying could help (a plan limit or a transient fault) rather than a bad file. */
+  retryable: boolean;
+}
+
+export interface ProcessingStageDto {
+  stage: PipelineStage;
+  status: JobStatus | 'WAITING';
+  progress: number;
+  attempt: number;
+  maxAttempts: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: { code: string; message: string } | null;
+}
+
+export interface VideoMetadataDto {
+  durationSeconds: number;
+  container: string;
+  width: number | null;
+  height: number | null;
+  frameRate: number | null;
+  bitrate: number | null;
+  rotation: number;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  audioChannels: number | null;
+  audioSampleRate: number | null;
+  hasAudio: boolean;
+  sizeBytes: number;
+}
+
+export interface AudioArtifactDto {
+  index: number;
+  startSeconds: number;
+  durationSeconds: number;
+  sizeBytes: number;
+  format: string;
+  sampleRate: number;
+  channels: number;
+}
+
+export interface ProcessingEventDto {
+  id: string;
+  stage: PipelineStage | null;
+  type: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface VideoProcessingDto {
+  videoId: string;
+  status: ProcessingStatus;
+  progress: number;
+  /** Current run number; a retry starts a new run. */
+  run: number;
+  error: ProcessingErrorDto | null;
+  stages: ProcessingStageDto[];
+  metadata: VideoMetadataDto | null;
+  audio: AudioArtifactDto[];
+  events: ProcessingEventDto[];
 }
 
 export const UPLOAD_STATUSES = ['INITIATED', 'FINALIZING', 'COMPLETED', 'ABORTED', 'FAILED'] as const;

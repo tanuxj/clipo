@@ -24,6 +24,7 @@ Object.assign(process.env, {
   CORS_ORIGINS: 'http://localhost:3000',
   ACCESS_TOKEN_SECRET: 'test-only-access-token-secret-0123456789abcdef',
   COOKIE_SECURE: 'false',
+  INTERNAL_API_TOKEN: 'test-internal-token-0123456789abcdef-test',
   // Payments: in-memory Dodo API, but webhook signatures are verified for real with this secret.
   PAYMENTS_MODE: 'fake',
   DODO_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,

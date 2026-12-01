@@ -8,7 +8,8 @@ Browser ──> Nginx ──> web (Next.js)
                           │ ├────────> Redis        (cache, locks, rate limits)
                           │ └────────> outbox ──> RabbitMQ ──> workers (Python)
                           └ (signed URLs) ──> Cloudflare R2  [milestone 3]
-ai-service (FastAPI) + workers: probing, transcription, scenes, highlights, rendering [milestones 5-9]
+metadata-worker, audio-worker (Python): probing and audio extraction  [phase 5, see docs/PIPELINE.md]
+workers later: transcription, scenes, highlights, rendering [phases 6-9]
 ```
 
 ## Boundaries
@@ -32,11 +33,14 @@ Defined in `apps/api/src/common/queues/topology.ts`, one set per stage in `QUEUE
 Delivery is at-least-once. Every message carries a stable `messageId` (the outbox row id); consumers must
 be idempotent.
 
+Retries are **delayed outbox events** (durable in PostgreSQL), not the TTL retry queues; those queues exist in the topology but the
+pipeline does not use them yet. The dead-letter queues receive only malformed messages. See `docs/PIPELINE.md`.
+
 ## Job state machine
 
 `PENDING → QUEUED → PROCESSING → COMPLETED`, with `PROCESSING → RETRYING → QUEUED`, `PROCESSING → FAILED`,
 and `CANCELLED` from any non-terminal state. The legal transitions are encoded once in
-`packages/shared-types` (`canTransition`).
+`packages/shared-types` (`canTransition`). `processing_jobs` follows it; the pipeline (`docs/PIPELINE.md`) adds fencing by worker and attempt.
 
 ## API conventions
 

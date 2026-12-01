@@ -61,6 +61,10 @@ async function main(): Promise<void> {
   if (env.OUTBOX_PUBLISHER_ENABLED) outbox.start();
 
   if (env.UPLOAD_CLEANUP_ENABLED) services.uploadCleanup.start(10 * 60_000);
+  if (env.PROCESSING_RECONCILER_ENABLED) services.processing.startReconciler(60_000);
+  if (!env.INTERNAL_API_TOKEN) {
+    logger.warn('INTERNAL_API_TOKEN is not set: workers cannot reach the API, so uploaded videos will wait in the queue');
+  }
 
   const server: Server = app.listen(env.API_PORT, env.API_HOST, () => {
     logger.info({ port: env.API_PORT, host: env.API_HOST, env: env.NODE_ENV }, 'api listening');
@@ -85,6 +89,7 @@ async function main(): Promise<void> {
       await new Promise<void>((resolve) => server.close(() => resolve())); // stop accepting, drain in-flight
       await outbox.stop();
       await services.uploadCleanup.stop();
+      await services.processing.stopReconciler();
       await closeRabbit();
       await closeRedis();
       await closeSequelize();

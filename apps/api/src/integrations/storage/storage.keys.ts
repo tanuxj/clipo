@@ -30,6 +30,28 @@ export function originalVideoKey(
   return `${projectPrefix(workspaceId, projectId)}originals/${videoId}.${extension}`;
 }
 
+/** Prefix of a video's extracted audio. Pass `run` to address one pipeline run only. */
+export function audioPrefix(workspaceId: string, projectId: string, videoId: string, run?: number): string {
+  assertUuid('videoId', videoId);
+  const base = `${projectPrefix(workspaceId, projectId)}audio/${videoId}/`;
+  if (run === undefined) return base;
+  if (!Number.isInteger(run) || run < 1) throw new Error('Invalid run');
+  return `${base}run-${run}/`;
+}
+
+/** Extracted audio chunk. The run number keeps a retry from overwriting objects another run may still reference. */
+export function audioChunkKey(
+  workspaceId: string,
+  projectId: string,
+  videoId: string,
+  run: number,
+  index: number,
+): string {
+  assertUuid('videoId', videoId);
+  if (!Number.isInteger(run) || run < 1 || !Number.isInteger(index) || index < 0) throw new Error('Invalid audio chunk position');
+  return `${projectPrefix(workspaceId, projectId)}audio/${videoId}/run-${run}/chunk-${String(index).padStart(4, '0')}.flac`;
+}
+
 /** Cleans a user-supplied file name for display: drops any path, control chars and excess length. */
 export function sanitizeFileName(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? '';

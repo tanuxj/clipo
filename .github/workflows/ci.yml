@@ -97,8 +97,12 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: apps/ai-service/requirements.txt
+      # The media tests run real ffmpeg/ffprobe (they are skipped, not faked, when the binaries are missing,
+      # which would hide failures), so install them explicitly and fail if they are absent.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: ffmpeg -version | head -1 && ffprobe -version | head -1
       - run: pip install -r requirements.txt
-      - run: pytest -q
+      - run: pytest -q -rs
 
   docker:
     name: Docker images build

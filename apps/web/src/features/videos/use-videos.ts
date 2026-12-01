@@ -1,7 +1,7 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Page, SourceVideoDto, VideoStatus } from '@clipo/shared-types';
+import type { Page, SourceVideoDto, VideoProcessingDto, VideoStatus } from '@clipo/shared-types';
 import { apiRequest } from '@/lib/api-client';
 import { queryString } from '@/lib/format';
 import { useActiveWorkspace } from '@/features/workspaces/use-workspaces';
@@ -24,8 +24,40 @@ export function useVideos(filters: VideoFilters) {
       ),
     enabled: Boolean(ws),
     placeholderData: keepPreviousData,
+    // Processing happens on workers, so the list keeps up on its own while anything on the page is in flight.
+    refetchInterval: (query) =>
+      query.state.data?.items.some((v) => v.processingStatus === 'QUEUED' || v.processingStatus === 'PROCESSING') ? 2500 : false,
   });
 }
+
+export const isActive = (status: string) => status === 'QUEUED' || status === 'PROCESSING';
+
+/** Full pipeline detail for one video: stages, probe result, audio chunks and the event log. */
+export function useProcessing(videoId: string | null) {
+  const ws = useActiveWorkspace();
+  return useQuery({
+    queryKey: ['processing', ws?.id, videoId],
+    queryFn: () => apiRequest<VideoProcessingDto>(`/workspaces/${ws!.id}/videos/${videoId}/processing`),
+    enabled: Boolean(ws && videoId),
+    refetchInterval: (query) => (query.state.data && isActive(query.state.data.status) ? 2000 : false),
+  });
+}
+
+function useProcessingAction(action: 'cancel' | 'retry') {
+  const ws = useActiveWorkspace();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (videoId: string) =>
+      apiRequest<VideoProcessingDto>(`/workspaces/${ws!.id}/videos/${videoId}/processing/${action}`, { method: 'POST' }),
+    onSuccess: (data) => {
+      client.setQueryData(['processing', ws?.id, data.videoId], data);
+      void client.invalidateQueries({ queryKey: ['videos'] });
+      void client.invalidateQueries({ queryKey: ['billing'] }); // quota is held or released
+    },
+  });
+}
+export const useCancelProcessing = () => useProcessingAction('cancel');
+export const useRetryProcessing = () => useProcessingAction('retry');
 
 /** Signed URLs are short-lived and never cached for long; fetched only when a preview is opened. */
 export function useVideoUrl(videoId: string | null, inline: boolean) {

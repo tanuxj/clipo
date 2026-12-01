@@ -34,6 +34,8 @@ import { SubscriptionSyncService } from './modules/billing/subscription-sync.ser
 import { syncPlanProducts } from './modules/billing/sync-plans';
 import { UsageService } from './modules/billing/usage.service';
 import { WebhookService } from './modules/billing/webhook.service';
+import { createInternalJobsRouter } from './modules/processing/processing.internal';
+import { ProcessingService } from './modules/processing/processing.service';
 import { UsersRepository } from './modules/users/users.repository';
 import { WorkspacesController } from './modules/workspaces/workspaces.controller';
 import { WorkspacesRepository } from './modules/workspaces/workspaces.repository';
@@ -57,6 +59,9 @@ export interface Services {
   syncPlans: () => Promise<{ configured: number; changed: number }>;
   billingConfigured: boolean;
   uploadCleanup: UploadCleanupService;
+  processing: ProcessingService;
+  /** Worker protocol at /internal/v1/jobs; null when INTERNAL_API_TOKEN is not set. */
+  internalJobs: Router | null;
 }
 
 /**
@@ -98,7 +103,20 @@ export function buildServices(
   const billingController = new BillingController(billingService);
 
   const projectsService = new ProjectsService(projectsRepo, videosRepo, storage, lifecycle, entitlements);
-  const videosService = new VideosService(videosRepo, storage, lifecycle, env.R2_SIGNED_URL_TTL_SECONDS);
+  const processing = new ProcessingService({
+    sequelize,
+    storage,
+    usage,
+    entitlements,
+    config: {
+      maxAttempts: env.PROCESSING_MAX_ATTEMPTS,
+      stallSeconds: env.WORKER_STALL_SECONDS,
+      maxVideoDurationSeconds: env.MAX_VIDEO_DURATION_SECONDS,
+      audioChunkSeconds: env.AUDIO_CHUNK_SECONDS,
+      workerUrlTtlSeconds: 3600,
+    },
+  });
+  const videosService = new VideosService(videosRepo, storage, lifecycle, env.R2_SIGNED_URL_TTL_SECONDS, processing);
   const uploadsService = new UploadsService({
     env,
     sequelize,
@@ -107,6 +125,7 @@ export function buildServices(
     storage,
     lifecycle,
     entitlements,
+    processing,
   });
 
   const authService = new AuthService({ env, sequelize, users, workspaces, sessions, tokens });
@@ -120,7 +139,7 @@ export function buildServices(
     storage,
     nested: {
       projects: createProjectsRouter({ controller: new ProjectsController(projectsService), guard: workspaceGuard }),
-      videos: createVideosRouter({ controller: new VideosController(videosService), guard: workspaceGuard }),
+      videos: createVideosRouter({ controller: new VideosController(videosService), guard: workspaceGuard, processing }),
       uploads: createUploadsRouter({ controller: new UploadsController(uploadsService), guard: workspaceGuard }),
       billing: createBillingRouter({ controller: billingController, guard: workspaceGuard }),
     },
@@ -131,5 +150,7 @@ export function buildServices(
     syncPlans: () => syncPlanProducts(billingRepo, env),
     billingConfigured: provider !== null,
     uploadCleanup: new UploadCleanupService(videosRepo, lifecycle),
+    processing,
+    internalJobs: env.INTERNAL_API_TOKEN ? createInternalJobsRouter(processing, env.INTERNAL_API_TOKEN) : null,
   };
 }

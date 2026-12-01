@@ -18,6 +18,12 @@ const STATUSES: Record<string, { label: string; tone: Tone }> = {
   FAILED: { label: 'Failed', tone: 'bad' },
   CANCELLED: { label: 'Cancelled', tone: 'neutral' },
   READY: { label: 'Ready', tone: 'good' },
+  // processing pipeline
+  NOT_STARTED: { label: 'Not started', tone: 'neutral' },
+  QUEUED: { label: 'Queued', tone: 'busy' },
+  RETRYING: { label: 'Retrying', tone: 'warn' },
+  WAITING: { label: 'Waiting', tone: 'neutral' },
+  COMPLETED: { label: 'Done', tone: 'good' },
   // subscriptions
   ACTIVE: { label: 'Active', tone: 'good' },
   PENDING: { label: 'Pending', tone: 'busy' },

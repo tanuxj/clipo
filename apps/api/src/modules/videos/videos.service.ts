@@ -5,6 +5,7 @@ import { paginationQuery } from '../../common/utils/pagination';
 import { StorageError, type StorageProvider } from '../../integrations/storage/storage.types';
 import type { UploadLifecycle } from '../uploads/upload-lifecycle';
 import type { WorkspaceContext } from '../workspaces/workspaces.types';
+import type { ProcessingService } from '../processing/processing.service';
 import type { VideosRepository } from './videos.repository';
 
 export const videoParams = z.object({ workspaceId: z.uuid(), videoId: z.uuid() });
@@ -25,6 +26,7 @@ export class VideosService {
     private readonly storage: StorageProvider,
     private readonly lifecycle: UploadLifecycle,
     private readonly signedUrlTtlSeconds: number,
+    private readonly processing: ProcessingService,
   ) {}
 
   list(ctx: WorkspaceContext, query: ListVideosQuery): Promise<Page<SourceVideoDto>> {
@@ -70,6 +72,8 @@ export class VideosService {
     if (upload?.status === 'FINALIZING') throw new ConflictError('This video is being finalized. Try again in a moment.');
     if (upload?.status === 'INITIATED') await this.lifecycle.cancel(upload, 'Video deleted');
 
+    // Derived data first (audio chunks, held quota); if storage is down nothing has changed yet.
+    await this.processing.cleanupForDelete(ctx.workspaceId, record.projectId, videoId);
     try {
       await this.storage.deleteObject(record.storageKey);
     } catch (err) {

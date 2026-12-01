@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { hasRoleAtLeast, type Page, type SourceVideoDto } from '@clipo/shared-types';
 import { Button } from '@/components/ui/button';
 import { ConfirmButton } from '@/components/ui/confirm-button';
@@ -11,6 +11,7 @@ import { ApiError } from '@/lib/api-client';
 import { formatBytes, formatDate } from '@/lib/format';
 import { useActiveWorkspace } from '@/features/workspaces/use-workspaces';
 import { downloadVideo, useDeleteVideo } from './use-videos';
+import { ProcessingCell, ProcessingPanel } from './processing-panel';
 import { VideoPlayer } from './video-player';
 
 interface VideoListProps {
@@ -28,6 +29,7 @@ export function VideoList({ data, isPending, isError, onPage, showProject = fals
   const ws = useActiveWorkspace();
   const remove = useDeleteVideo();
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const canEdit = ws ? hasRoleAtLeast(ws.role, 'EDITOR') : false;
   const preview = data?.items.find((v) => v.id === previewId);
@@ -58,20 +60,22 @@ export function VideoList({ data, isPending, isError, onPage, showProject = fals
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
 
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="w-full min-w-[640px] text-left text-sm">
+        <table className="w-full min-w-[760px] text-left text-sm">
           <thead>
             <tr className="border-b border-line">
               <th className="label px-4 py-3 font-medium text-muted-foreground">File</th>
               {showProject && <th className="label px-4 py-3 font-medium text-muted-foreground">Project</th>}
               <th className="label px-4 py-3 font-medium text-muted-foreground">Size</th>
-              <th className="label px-4 py-3 font-medium text-muted-foreground">Status</th>
+              <th className="label px-4 py-3 font-medium text-muted-foreground">Upload</th>
+              <th className="label px-4 py-3 font-medium text-muted-foreground">Processing</th>
               <th className="label px-4 py-3 font-medium text-muted-foreground">Added</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody>
             {data.items.map((v) => (
-              <tr key={v.id} className="border-b border-line last:border-b-0" data-testid="video-row">
+              <Fragment key={v.id}>
+              <tr className="border-b border-line last:border-b-0" data-testid="video-row">
                 <td className="max-w-[260px] px-4 py-3">
                   <p className="truncate font-medium">{v.fileName}</p>
                   {v.errorMessage && v.status !== 'UPLOADED' && (
@@ -91,11 +95,22 @@ export function VideoList({ data, isPending, isError, onPage, showProject = fals
                 <td className="px-4 py-3">
                   <StatusBadge status={v.status} />
                 </td>
+                <td className="px-4 py-3">
+                  <ProcessingCell video={v} />
+                </td>
                 <td className="px-4 py-3 text-muted-foreground">{formatDate(v.createdAt)}</td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-1">
                     {v.status === 'UPLOADED' && (
                       <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-expanded={detailsId === v.id}
+                          onClick={() => setDetailsId(detailsId === v.id ? null : v.id)}
+                        >
+                          {detailsId === v.id ? 'Hide details' : 'Details'}
+                        </Button>
                         <Button size="sm" variant="ghost" onClick={() => setPreviewId(v.id)}>
                           Preview
                         </Button>
@@ -123,6 +138,14 @@ export function VideoList({ data, isPending, isError, onPage, showProject = fals
                   </div>
                 </td>
               </tr>
+              {detailsId === v.id && (
+                <tr className="border-b border-line bg-muted/30 last:border-b-0">
+                  <td colSpan={showProject ? 7 : 6}>
+                    <ProcessingPanel video={v} canEdit={canEdit} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

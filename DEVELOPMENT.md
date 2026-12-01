@@ -56,13 +56,29 @@ The API image runs with `NODE_ENV=production`, which rejects placeholder secrets
 docker compose --profile apps up -d --build   # migrate -> api, web, ai-service, nginx on :8080
 ```
 
+## Pipeline workers
+
+Uploads are processed by two Python workers (`docs/PIPELINE.md`). They need `INTERNAL_API_TOKEN` (same value as the API) and ffmpeg.
+`docker compose --profile apps up -d --build` runs them. To run them on the host instead:
+
+```bash
+cd apps/ai-service && pip install -r requirements.txt   # and install ffmpeg
+export INTERNAL_API_TOKEN=... RABBITMQ_URL=amqp://clipo:clipo@localhost:5672 INTERNAL_API_URL=http://localhost:4000/internal/v1
+python -m app.workers.main --stage metadata &
+python -m app.workers.main --stage audio
+```
+
+The API must be running (it creates the queues). With the compose stack the browser app is on :8080 and the bucket CORS must list that
+origin (`CORS_ORIGINS=http://localhost:3000,http://localhost:8080 pnpm --filter @clipo/api storage:setup`). Build the web image with
+`NEXT_PUBLIC_API_URL=/api/v1` (in Git Bash also set `MSYS_NO_PATHCONV=1`, or the value is rewritten to a Windows path).
+
 ## AI service
 
 ```bash
 cd apps/ai-service
 python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pytest
+pytest        # media tests need ffmpeg+ffprobe on PATH, otherwise they are skipped
 uvicorn app.main:app --reload --port 8000
 ```
 
