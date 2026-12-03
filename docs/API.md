@@ -86,10 +86,11 @@ role are always loaded server-side for the authenticated user.
 | `POST /videos/:videoId/processing/cancel` | EDITOR | Stops a queued or running video. `409` if it is not being processed. Held quota is released and partial audio removed. |
 | `POST /videos/:videoId/processing/retry` | EDITOR | Starts a new run for a `FAILED`, `CANCELLED` or `NOT_STARTED` video. `402` without an active plan, `409` if running or already `READY`. |
 
+| `GET /videos/:videoId/scenes?offset&limit` | VIEWER | `{ summary, scenes[{ index, start, end, frames[{ id, kind, timestamp, width, height, url, faces[{x,y,w,h}], sharpness, brightness, selected, analysis, analysisError }] }], nextOffset }`; `limit` 1-500 (default 100). `url` is a short-lived signed thumbnail link. `analysis` is the validated structure from a vision model, or null. `404` until the scene stage has run. |
 | `GET /videos/:videoId/transcript?offset&limit` | VIEWER | Summary (`language`, `wordCount`, `speakerLabels`, `speakerCount`, `provider`, `model`) and a page of segments (`start`, `end`, `speaker`, `text`, `words[{t,s,e,c}]`, times in seconds on the video's own timeline); `limit` 1-500 (default 200); `nextOffset` is null on the last page. `404` until the transcript exists. |
 | `GET /videos/:videoId/transcript/export?format=txt\|srt\|vtt` | VIEWER | A download (`Content-Disposition: attachment`). `404` until the transcript exists. |
 
-Video objects also carry `processingStatus`, `processingProgress`, `processingError` and `durationSeconds`.
+Processing DTOs also carry `scenes` (a summary) once the scene stage has run. Video objects also carry `processingStatus`, `processingProgress`, `processingError` and `durationSeconds`.
 
 ### Uploads (`/workspaces/:workspaceId/uploads`) - all require EDITOR
 
@@ -113,6 +114,8 @@ forwarded by the public proxy. Not mounted when `INTERNAL_API_TOKEN` is unset. F
 | --- | --- | --- |
 | `POST /:jobId/start` | `{ workerId }` | `{ action: 'run', attempt, input }` or `{ action: 'skip', reason }` |
 | `POST /:jobId/progress` | `{ workerId, attempt, progress }` | `{ continue }`; `false` means stop (cancelled or taken over) |
+| `POST /:jobId/frame-urls` | `{ workerId, attempt, count }` | `{ urls[{ index, uploadUrl }] }`; scene stage only; `count` up to `SCENES_MAX_FRAMES`. |
+| `POST /:jobId/frames/:frameId/analysis` | `{ workerId, attempt, provider, model, analysis \| null, error? }` | `{ stored }`; visual stage only, selected frames only. `422 INVALID_ANALYSIS` if the structure does not validate. |
 | `POST /:jobId/chunks/:index` | `{ workerId, attempt, provider, model, languageCode, languageProbability, audioDurationSeconds, words[{t,s,e,c,k?,sp?}] }` | `{ stored }`; transcription stage only. Idempotent per chunk. `422 INVALID_TRANSCRIPT` for words the audio cannot contain. |
 | `POST /:jobId/complete` | `{ workerId, attempt, result }` | `{ status }`; `409 JOB_NOT_ACTIVE` if the worker no longer holds the attempt |
 | `POST /:jobId/fail` | `{ workerId, attempt, code, message, retryable }` | `{ retry, delayMs? }` |

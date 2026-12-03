@@ -12,7 +12,9 @@ from app.core.config import Settings
 from app.media import audio as audio_media
 from app.media.errors import JobCancelled, JobError, scrub
 from app.media.probe import probe_media
+from app.media import scenes as scene_media
 from app.transcription.provider import TranscriptionProvider
+from app.vision.provider import AnalysisRejected, VisionProvider
 from app.workers.client import ApiError
 
 log = structlog.get_logger()
@@ -29,6 +31,10 @@ class JobContext:
     # Set by the runner for the transcription stage: the speech provider, and a function that saves one chunk.
     transcriber: Optional[TranscriptionProvider] = None
     submit_chunk: Optional[Callable[[int, dict], Awaitable[None]]] = None
+    # Scene stage: ask for upload URLs once the frame count is known. Visual stage: the model, and a function that saves one analysis.
+    frame_urls: Optional[Callable[[int], Awaitable[list[dict]]]] = None
+    vision: Optional[VisionProvider] = None
+    submit_analysis: Optional[Callable[[str, dict], Awaitable[None]]] = None
 
     def check_cancelled(self) -> None:
         if self.cancelled.is_set():
@@ -192,4 +198,120 @@ async def handle_transcription(ctx: JobContext, payload: dict) -> dict:
     return {}
 
 
-HANDLERS: dict[str, Handler] = {"metadata": handle_metadata, "audio": handle_audio, "transcription": handle_transcription}
+async def handle_scenes(ctx: JobContext, payload: dict) -> dict:
+    """Stage 5: find scene cuts, keep a few representative frames, measure them, and store them.
+
+    payload: inputUrl, durationSeconds and the detection parameters chosen by the API (threshold, minSceneSeconds, maxFrames,
+    sampleEverySeconds, frameMaxWidth). Progress: proxy 0-55, detection 55-65, frames 65-90, upload 90-99.
+    """
+    if ctx.frame_urls is None:
+        raise JobError("WORKER_MISCONFIGURED", "The scene worker cannot request frame upload URLs.", False)
+    s = ctx.settings
+    source, duration = payload["inputUrl"], float(payload["durationSeconds"])
+
+    proxy = ctx.workdir / "proxy.mp4"
+
+    async def proxy_progress(fraction: float) -> None:
+        await ctx.report(fraction * 55)
+
+    await scene_media.build_proxy(
+        ffmpeg=s.ffmpeg_path,
+        source=source,
+        out_path=proxy,
+        duration=duration,
+        timeout_factor=s.scenes_timeout_factor,
+        on_progress=proxy_progress,
+        is_cancelled=ctx.cancelled.is_set,
+    )
+    ctx.check_cancelled()
+    raw = await scene_media.detect_scenes_async(proxy, float(payload["threshold"]), float(payload["minSceneSeconds"]))
+    proxy.unlink(missing_ok=True)  # free disk before the frame work
+    ctx.check_cancelled()
+    scenes = scene_media.normalize_scenes(raw, duration)
+    planned = scene_media.plan_frames(scenes, int(payload["maxFrames"]), float(payload["sampleEverySeconds"]))
+    await ctx.report(65)
+
+    frames: list[dict] = []
+    for n, plan in enumerate(planned):
+        ctx.check_cancelled()
+        path = ctx.workdir / f"frame-{n:04d}.jpg"
+        await scene_media.extract_frame(
+            ffmpeg=s.ffmpeg_path,
+            source=source,
+            timestamp=min(plan.timestamp, max(0.0, duration - 0.05)),
+            out_path=path,
+            max_width=int(payload["frameMaxWidth"]),
+            is_cancelled=ctx.cancelled.is_set,
+        )
+        measured = await scene_media.analyze_frame_async(path)
+        frames.append(
+            {
+                "index": n,
+                "sceneIndex": plan.scene_index,
+                "kind": plan.kind,
+                "timestamp": plan.timestamp,
+                "sizeBytes": path.stat().st_size,
+                **measured,
+            }
+        )
+        await ctx.report(65 + 25 * (n + 1) / max(1, len(planned)))
+
+    urls = {u["index"]: u["uploadUrl"] for u in await ctx.frame_urls(len(frames))}
+    for n, frame in enumerate(frames):
+        ctx.check_cancelled()
+        path = ctx.workdir / f"frame-{n:04d}.jpg"
+        await upload_file(urls[frame["index"]], path, "image/jpeg")
+        path.unlink(missing_ok=True)
+        await ctx.report(90 + 9 * (n + 1) / max(1, len(frames)))
+
+    return {"scenes": [{"start": a, "end": b} for a, b in scenes], "frames": frames}
+
+
+async def handle_visual(ctx: JobContext, payload: dict) -> dict:
+    """Stage 6: ask a vision model about each selected frame and save every answer at once.
+
+    Frames already done (analysed or failed in an earlier attempt) are skipped without even downloading them. A model answer
+    that is unusable for ONE frame is recorded for that frame and does not fail the job; a problem with the service itself
+    (account, rate limits, outage) does, and is retried.
+    """
+    if ctx.vision is None or ctx.submit_analysis is None:
+        raise JobError("WORKER_MISCONFIGURED", "The visual worker has no vision provider configured.", False)
+    frames = payload["frames"]
+    todo = [f for f in frames if not f.get("done")]
+    total = max(1, len(frames))
+    finished = len(frames) - len(todo)
+    await ctx.report(finished / total * 95)
+
+    for frame in todo:
+        ctx.check_cancelled()
+        path = ctx.workdir / f"frame-{frame['index']:04d}.jpg"
+        await download_file(frame["downloadUrl"], path)
+        ctx.check_cancelled()
+        try:
+            result = await ctx.vision.analyze(path)
+            body = {"provider": ctx.vision.name, "model": ctx.vision.model, "analysis": result.to_api()}
+        except AnalysisRejected as rejected:
+            body = {"provider": ctx.vision.name, "model": ctx.vision.model, "analysis": None, "error": rejected.reason[:300]}
+        ctx.check_cancelled()  # do not save work for a job nobody wants any more
+        try:
+            await ctx.submit_analysis(frame["id"], body)
+        except ApiError as err:
+            if err.status == 422:
+                # Our own validation disagrees with the model's output: record that frame as failed rather than looping.
+                await ctx.submit_analysis(frame["id"], {**body, "analysis": None, "error": "The analysis did not pass validation."})
+            else:
+                raise
+        path.unlink(missing_ok=True)
+        finished += 1
+        await ctx.report(finished / total * 95)
+
+    return {}
+
+
+HANDLERS: dict[str, Handler] = {
+    "metadata": handle_metadata,
+    "audio": handle_audio,
+    "transcription": handle_transcription,
+    "scenes": handle_scenes,
+    "visual-analysis": handle_visual,
+}

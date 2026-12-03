@@ -1,4 +1,4 @@
-import { activeStages, overallProgress, planAudioChunks, retryDelayMs, stageWeights } from '../processing.plan';
+import { activeStages, nextStage, overallProgress, planAudioChunks, retryDelayMs, stageWeights } from '../processing.plan';
 
 describe('planAudioChunks', () => {
   const total = (chunks: ReturnType<typeof planAudioChunks>) => chunks.reduce((n, c) => n + (c.ownedEndSeconds - c.ownedStartSeconds), 0);
@@ -86,40 +86,66 @@ describe('retryDelayMs', () => {
 });
 
 describe('stages and progress', () => {
-  it('weights always add up to 100 for the stages that run', () => {
-    for (const transcription of [false, true]) {
-      const sum = Object.values(stageWeights(transcription)).reduce((n, w) => n + (w ?? 0), 0);
-      expect(sum).toBe(100);
-    }
-    expect(activeStages(false)).toEqual(['metadata', 'audio']);
-    expect(activeStages(true)).toEqual(['metadata', 'audio', 'transcription']);
+  const off = { transcription: false, scenes: false, visualAnalysis: false };
+  const all = { transcription: true, scenes: true, visualAnalysis: true };
+
+  it('builds the pipeline from configuration, in order', () => {
+    expect(activeStages(off)).toEqual(['metadata', 'audio']);
+    expect(activeStages({ ...off, transcription: true })).toEqual(['metadata', 'audio', 'transcription']);
+    expect(activeStages({ ...off, scenes: true })).toEqual(['metadata', 'audio', 'scenes']);
+    expect(activeStages(all)).toEqual(['metadata', 'audio', 'transcription', 'scenes', 'visual-analysis']);
   });
 
-  it('is proportional without transcription', () => {
-    expect(overallProgress([], false)).toBe(0);
-    expect(overallProgress([{ stage: 'metadata', status: 'COMPLETED', progress: 100 }], false)).toBe(20);
+  it('never includes visual analysis without scenes (it analyses the frames scenes selects)', () => {
+    expect(activeStages({ ...off, visualAnalysis: true })).toEqual(['metadata', 'audio']);
+    expect(activeStages({ transcription: true, scenes: false, visualAnalysis: true })).toEqual(['metadata', 'audio', 'transcription']);
+  });
+
+  it('walks from one stage to the next and ends after the last', () => {
+    expect(nextStage(all, 'metadata')).toBe('audio');
+    expect(nextStage(all, 'audio')).toBe('transcription');
+    expect(nextStage(all, 'transcription')).toBe('scenes');
+    expect(nextStage(all, 'scenes')).toBe('visual-analysis');
+    expect(nextStage(all, 'visual-analysis')).toBeNull();
+    expect(nextStage(off, 'audio')).toBeNull();
+    expect(nextStage({ ...off, scenes: true }, 'audio')).toBe('scenes'); // transcription skipped
+    expect(nextStage(off, 'scenes')).toBeNull(); // not part of this pipeline
+  });
+
+  it('weights always add up to 100 for the stages that run', () => {
+    for (const flags of [off, all, { ...off, scenes: true }, { ...off, transcription: true }, { transcription: true, scenes: true, visualAnalysis: false }]) {
+      const sum = Object.values(stageWeights(flags)).reduce((n, w) => n + (w ?? 0), 0);
+      expect(sum).toBeCloseTo(100, 6);
+    }
+  });
+
+  it('is proportional without optional stages', () => {
+    expect(overallProgress([], off)).toBe(0);
+    expect(overallProgress([{ stage: 'metadata', status: 'COMPLETED', progress: 100 }], off)).toBe(25);
     expect(
       overallProgress(
         [
           { stage: 'metadata', status: 'COMPLETED', progress: 100 },
           { stage: 'audio', status: 'PROCESSING', progress: 50 },
         ],
-        false,
+        off,
       ),
-    ).toBe(60);
+    ).toBe(63);
   });
 
-  it('does not reach 100 until transcription is done when it is enabled', () => {
-    const done = [
+  it('does not reach 100 until the last configured stage is done', () => {
+    const early = [
       { stage: 'metadata' as const, status: 'COMPLETED', progress: 100 },
       { stage: 'audio' as const, status: 'COMPLETED', progress: 100 },
     ];
-    expect(overallProgress(done, true)).toBe(40);
-    expect(overallProgress([...done, { stage: 'transcription', status: 'PROCESSING', progress: 50 }], true)).toBe(70);
-    expect(overallProgress([...done, { stage: 'transcription', status: 'COMPLETED', progress: 100 }], true)).toBe(100);
+    expect(overallProgress(early, off)).toBe(100);
+    expect(overallProgress(early, all)).toBeLessThan(25);
+    const upToScenes = [...early, { stage: 'transcription' as const, status: 'COMPLETED', progress: 100 }, { stage: 'scenes' as const, status: 'COMPLETED', progress: 100 }];
+    expect(overallProgress(upToScenes, all)).toBeLessThan(100);
+    expect(overallProgress([...upToScenes, { stage: 'visual-analysis', status: 'COMPLETED', progress: 100 }], all)).toBe(100);
   });
 
   it('ignores a stage that is not part of the configured pipeline', () => {
-    expect(overallProgress([{ stage: 'transcription', status: 'COMPLETED', progress: 100 }], false)).toBe(0);
+    expect(overallProgress([{ stage: 'transcription', status: 'COMPLETED', progress: 100 }], off)).toBe(0);
   });
 });

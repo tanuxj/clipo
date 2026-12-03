@@ -138,7 +138,7 @@ describe('transcription is a pipeline stage after audio', () => {
       ['audio', 'COMPLETED'],
       ['transcription', 'QUEUED'],
     ]);
-    expect(p.progress).toBe(40);
+    expect(p.progress).toBe(33); // (metadata 5 + audio 15) of 60 weight units without scenes
     const [msg] = await sql<{ topic: string; status: string }>(`SELECT topic, status FROM outbox_events WHERE aggregate_id = :id`, { id });
     expect(msg).toMatchObject({ topic: 'transcription', status: 'PENDING' });
     const [r] = await sql<{ status: string }>(`SELECT status FROM usage_reservations WHERE idempotency_key = :k`, { k: `ingest:${c.videoId}:1` });
@@ -324,7 +324,7 @@ describe('retries do not pay twice', () => {
     expect(r!.status).toBe('ACTIVE');
   });
 
-  it('releases quota (and keeps no partial transcript) when the stage fails for good', async () => {
+  it('releases quota when the stage fails for good, and keeps the paid-for chunk so Retry can resume', async () => {
     const c = await uploaded();
     const id = await untilTranscription(c);
     const s = await start(id);
@@ -334,7 +334,8 @@ describe('retries do not pay twice', () => {
     expect(p).toMatchObject({ status: 'FAILED', error: { code: 'PROVIDER_REJECTED', stage: 'transcription' } });
     const [r] = await sql<{ status: string }>(`SELECT status FROM usage_reservations WHERE idempotency_key = :k`, { k: `ingest:${c.videoId}:1` });
     expect(r!.status).toBe('RELEASED');
-    expect(await sql(`SELECT 1 FROM transcript_chunks WHERE source_video_id = :id`, { id: c.videoId })).toHaveLength(0);
+    // The chunk that was already transcribed (and billed by the provider) is kept for the resume.
+    expect(await sql(`SELECT 1 FROM transcript_chunks WHERE source_video_id = :id`, { id: c.videoId })).toHaveLength(1);
     expect((await transcript(c)).status).toBe(404);
   });
 

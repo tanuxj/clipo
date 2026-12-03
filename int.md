@@ -1,6 +1,6 @@
 # int.md – implementation notes, gaps and test status
 
-Last updated: 2026-12-01 (Phase 6 – transcription)
+Last updated: 2026-12-03 (Phase 7 – scenes and visual analysis)
 
 ## Implemented and verified
 
@@ -103,6 +103,25 @@ Last updated: 2026-12-01 (Phase 6 – transcription)
   (documented in `DEVELOPMENT.md`; `up --build` rebuilds both). In the design phase: settling quota before checking that every chunk had arrived would have charged for a job that was then retried and could still fail (charge now
   happens only after the completeness check); per-call speaker numbering would have mislabelled speakers across chunks (labels now exposed only for single-chunk videos).
 
+**Phase 7 - scenes, frames and visual analysis (2026-12-03)** - scenes/faces verified for real; the vision MODEL is a stand-in
+- Jest: 383 tests (21 suites). New: the scene and selection rules on hand-made inputs (tiling, snapping, rejection of gaps/overlaps/frames outside scenes/bad boxes; even coverage of the timeline, exposure filter, no discarding of flat
+  slides, determinism; strict model-output schema incl. injection-style text), and the stages through the real internal protocol (stage chaining from configuration, upload URLs, HEAD verification of every frame, bad
+  results failing permanently, replacement of an earlier run, selected-frames-only analysis, per-frame failures recorded without failing the video, saved-as-you-go resume, fencing, access control, cancel/delete cleanup)
+  and **Retry resuming at the failed stage** (visual, scenes and transcription each resumed in the same run, partial output of only the failing stage removed, quota re-held, 402 when the plan is used up).
+- pytest: 196 tests in the image with real ffmpeg, PySceneDetect and OpenCV: planning/normalisation, real cut detection on a generated video, one scene for a cut-free video, proxy size and timing, frame extraction and measurement,
+  exposure, a REAL face found in a photograph (scikit-image's bundled sample) and none in a test pattern, cancellation killing ffmpeg, the whole scene handler, the OpenAI-compatible provider against `MockTransport`
+  (exact request, every error class, no vendor text or key leaked), parsing of chatty/fenced/hostile model output, and the visual handler.
+- **Real-stack run, 27/27** (all seven containers; stand-ins only for ElevenLabs and the vision model): hard cuts at 12/24/36 s found to within 0.5 s on a 48 s video; scenes tile the video; real JPEG thumbnails through signed URLs;
+  the photographed face found and boxed, synthetic scenes had none; the model was called exactly once per selected frame and each stored answer carries the hash of the stored frame it was about; selected frames spread across the video;
+  a vision outage mid-way recovered with no frame analysed twice; chatter from the model recorded per frame without failing the video; hostile output stored as inert text with unknown keys never reaching the database;
+  an account failure failed at the visual stage, kept the scenes and transcript, released quota, and **Retry resumed in the same run without calling the transcription provider again**; usage settled once; delete removed frames and rows.
+- **Real-browser run, 9/9**: five stages Queued -> Processing -> Ready, summary line, thumbnails loaded from signed URLs, face box drawn on the right frame and inside the picture, analysis chips and plain-text subjects, only
+  a subset analysed, clicking a frame jumps the preview, no console errors.
+- Bugs found by running it for real: **OpenCV 5.1 (what an unpinned install resolves to) has no Haar `CascadeClassifier`**, so face detection crashed on first use (pinned to 4.x); frame selection discarded any frame
+  below a quarter of the video's median sharpness, which dropped flat-but-legitimate content (slides, colour bars) and left the second half of a video unanalysed (sharpness is now only a tie-breaker); a failed stage used to
+  delete the audio of earlier stages and Retry restarted everything, re-paying the transcription provider (Retry now resumes); the Python tests' HTTP patch replaced the API client's transport (test fixture only); and the API lost
+  a startup race with RabbitMQ after Docker restarted (it recovered on its own via its restart policy; compose `depends_on` waits for RabbitMQ's healthcheck, which was simply slow).
+
 ## Not built yet
 
 - **Invitations**, password reset, email verification, profile/password change, workspace deletion, ownership
@@ -111,7 +130,7 @@ Last updated: 2026-12-01 (Phase 6 – transcription)
 - Audit log for sensitive actions (`AuditLog` model not created).
 - Session management UI (list/revoke devices); the API revokes sessions but exposes no list endpoint.
 - Plans, quotas and limits on workspaces per user.
-- Scenes, highlights, rendering, editor, publishing (phases 7+).
+- Highlights, rendering, editor, publishing (phases 8+).
 - **Real Cloudflare R2**: never exercised. Everything was run against a local S3-compatible container (RustFS). Follow
   "Going live with R2" in `docs/STORAGE.md` and record the result here.
 - Orphan reconciliation between bucket and database; thumbnails (spec stage list; the `thumbnails` queue exists but nothing uses it),
@@ -132,6 +151,16 @@ Last updated: 2026-12-01 (Phase 6 – transcription)
 - Webhook handler runs inline in the API process; fine at this volume, move behind the queue if processing ever gets slow.
 
 ## Known limitations / decisions to revisit
+
+- **Visual analysis has never run against a real vision model** (no key). Unknown: accuracy, how reliably a given model returns JSON-only (a bad answer becomes a recorded per-frame error, not a failure), cost per image,
+  and whether the chosen vendor honours `response_format: json_object` and `detail: low`. **Privacy:** frames of customers' videos go to that vendor; cover it in the privacy policy.
+- **Scene and face quality is unmeasured on real footage.** Cuts were verified on generated video and one face on one photograph. Haar cascades find frontal faces only, miss turned or small heads and produce false
+  positives; there is no tracking, so Phase 9's reframing must treat boxes as a hint with a centre-crop fallback. The detector threshold (27) is PySceneDetect's default, not tuned.
+- The scene stage decodes the whole original once; only short videos were timed, so duration scaling is unknown. Hour-plus sources may hit the 1-hour signed-URL lifetime and retry.
+- Resume on Retry applies only to `transcription`, `scenes` and `visual-analysis`; a failure in `metadata` or `audio` starts a fresh run by design. A resumed stage re-reserves quota with a time-stamped key; a crash exactly
+  between the reservation and the job reset would leave that hold active until the video is deleted or retried again (no sweeper for orphaned holds yet).
+- Frames are kept for the life of the video (no retention policy). There is no UI to pick a thumbnail yet (the spec lists user-selected thumbnails).
+- Visual analysis answers are per frame only; "important visual changes" across frames are not derived (the scene boundaries are the nearest thing).
 
 - **Transcription (phase 6) has never run against the real ElevenLabs API.** Request fields come from their API reference; the response shape and behaviour are from the same page. Unknown until a real key
   is used: accuracy and punctuation of `words[].text`, how a 429 looks in practice and the plan's concurrency limit, max audio duration (undocumented for this endpoint), `scribe_v2` versus `scribe_v3`, diarization quality.

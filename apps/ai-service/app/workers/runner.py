@@ -22,6 +22,7 @@ import structlog
 from app.core.config import Settings
 from app.media.errors import JobCancelled, JobError, scrub
 from app.transcription.provider import TranscriptionProvider
+from app.vision.provider import VisionProvider
 from app.workers.client import ApiUnavailable, JobApiClient, JobNotActive
 from app.workers.handlers import HANDLERS, Handler, JobContext
 
@@ -44,6 +45,7 @@ async def process_job(
     worker_id: str,
     handler: Optional[Handler] = None,
     transcriber: Optional[TranscriptionProvider] = None,
+    vision: Optional[VisionProvider] = None,
 ) -> str:
     """Runs one job end to end and returns what happened: skipped, completed, failed or cancelled.
 
@@ -91,6 +93,12 @@ async def process_job(
         async def submit_chunk(index: int, body: dict) -> None:
             await client.submit_chunk(job_id, worker_id, attempt, index, body)
 
+        async def frame_urls(count: int) -> list[dict]:
+            return await client.frame_urls(job_id, worker_id, attempt, count)
+
+        async def submit_analysis(frame_id: str, body: dict) -> None:
+            await client.submit_analysis(job_id, worker_id, attempt, frame_id, body)
+
         ctx = JobContext(
             settings=settings,
             workdir=Path(tmp),
@@ -98,6 +106,9 @@ async def process_job(
             cancelled=cancelled,
             transcriber=transcriber,
             submit_chunk=submit_chunk,
+            frame_urls=frame_urls,
+            vision=vision,
+            submit_analysis=submit_analysis,
         )
         beat = asyncio.ensure_future(heartbeat())
         try:
@@ -175,6 +186,16 @@ async def run_worker(stage: str, settings: Settings) -> None:
             base_url=settings.elevenlabs_base_url,
             timeout=settings.transcribe_timeout_seconds,
         )
+    vision: Optional[VisionProvider] = None
+    if stage == "visual-analysis":
+        from app.vision.openai_compat import OpenAICompatibleVision
+
+        vision = OpenAICompatibleVision(
+            settings.vision_api_key,
+            model=settings.vision_model,
+            base_url=settings.vision_base_url,
+            timeout=settings.vision_timeout_seconds,
+        )
     stop = asyncio.Event()
     in_flight: set[asyncio.Task] = set()
 
@@ -208,7 +229,7 @@ async def run_worker(stage: str, settings: Settings) -> None:
             await message.reject(requeue=False)  # poison message: parked in clipo.<stage>.dead for inspection
             return
         try:
-            await process_job(job_id, stage=stage, client=client, settings=settings, worker_id=worker_id, transcriber=transcriber)
+            await process_job(job_id, stage=stage, client=client, settings=settings, worker_id=worker_id, transcriber=transcriber, vision=vision)
         except ApiUnavailable as exc:
             log.error("api unreachable, will redeliver", job_id=job_id, error=str(exc))
             await asyncio.sleep(5)  # avoid a hot redelivery loop while the API is down
@@ -243,5 +264,6 @@ async def run_worker(stage: str, settings: Settings) -> None:
             task.cancel()  # unacknowledged: the broker redelivers it and the API's reconciler recovers the job
     await connection.close()
     await client.aclose()
-    if transcriber is not None and hasattr(transcriber, "aclose"):
-        await transcriber.aclose()
+    for provider in (transcriber, vision):
+        if provider is not None and hasattr(provider, "aclose"):
+            await provider.aclose()

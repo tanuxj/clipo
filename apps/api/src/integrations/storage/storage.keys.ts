@@ -39,6 +39,20 @@ export function audioPrefix(workspaceId: string, projectId: string, videoId: str
   return `${base}run-${run}/`;
 }
 
+/** Prefix of a video's extracted frames. Pass `run` to address one pipeline run only. */
+export function framesPrefix(workspaceId: string, projectId: string, videoId: string, run?: number): string {
+  assertUuid('videoId', videoId);
+  const base = `${projectPrefix(workspaceId, projectId)}frames/${videoId}/`;
+  if (run === undefined) return base;
+  if (!Number.isInteger(run) || run < 1) throw new Error('Invalid run');
+  return `${base}run-${run}/`;
+}
+
+export function frameKey(workspaceId: string, projectId: string, videoId: string, run: number, index: number): string {
+  if (!Number.isInteger(index) || index < 0) throw new Error('Invalid frame index');
+  return `${framesPrefix(workspaceId, projectId, videoId, run)}frame-${String(index).padStart(4, '0')}.jpg`;
+}
+
 /** Extracted audio chunk. The run number keeps a retry from overwriting objects another run may still reference. */
 export function audioChunkKey(
   workspaceId: string,

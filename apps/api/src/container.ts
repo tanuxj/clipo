@@ -34,6 +34,7 @@ import { SubscriptionSyncService } from './modules/billing/subscription-sync.ser
 import { syncPlanProducts } from './modules/billing/sync-plans';
 import { UsageService } from './modules/billing/usage.service';
 import { WebhookService } from './modules/billing/webhook.service';
+import { ScenesService } from './modules/scenes/scenes.service';
 import { TranscriptsService } from './modules/transcripts/transcripts.service';
 import { createInternalJobsRouter } from './modules/processing/processing.internal';
 import { ProcessingService } from './modules/processing/processing.service';
@@ -81,7 +82,7 @@ export function buildServices(
 
   const storage: StorageProvider = new S3StorageProvider(env);
   const projectsRepo = new ProjectsRepository(models.Project, sequelize);
-  const videosRepo = new VideosRepository(models, sequelize, env.TRANSCRIPTION_ENABLED);
+  const videosRepo = new VideosRepository(models, sequelize, { transcription: env.TRANSCRIPTION_ENABLED, scenes: env.SCENES_ENABLED, visualAnalysis: env.VISUAL_ANALYSIS_ENABLED });
   const lifecycle = new UploadLifecycle(videosRepo, storage);
   const workspaceGuard = createWorkspaceGuard(workspaces);
 
@@ -105,12 +106,23 @@ export function buildServices(
 
   const projectsService = new ProjectsService(projectsRepo, videosRepo, storage, lifecycle, entitlements);
   const transcripts = new TranscriptsService(sequelize);
+  const scenes = new ScenesService(sequelize, storage, {
+    maxFrames: env.SCENES_MAX_FRAMES,
+    sampleEverySeconds: env.SCENES_SAMPLE_EVERY_SECONDS,
+    detectThreshold: env.SCENES_THRESHOLD,
+    minSceneSeconds: env.SCENES_MIN_SCENE_SECONDS,
+    frameMaxWidth: env.SCENES_FRAME_MAX_WIDTH,
+    visualMaxFrames: env.VISUAL_MAX_FRAMES,
+    workerUrlTtlSeconds: 3600,
+    thumbnailTtlSeconds: env.R2_SIGNED_URL_TTL_SECONDS,
+  });
   const processing = new ProcessingService({
     sequelize,
     storage,
     usage,
     entitlements,
     transcripts,
+    scenes,
     config: {
       maxAttempts: env.PROCESSING_MAX_ATTEMPTS,
       stallSeconds: env.WORKER_STALL_SECONDS,
@@ -118,6 +130,9 @@ export function buildServices(
       audioChunkSeconds: env.AUDIO_CHUNK_SECONDS,
       audioOverlapSeconds: env.AUDIO_CHUNK_OVERLAP_SECONDS,
       transcriptionEnabled: env.TRANSCRIPTION_ENABLED,
+      scenesEnabled: env.SCENES_ENABLED,
+      visualAnalysisEnabled: env.VISUAL_ANALYSIS_ENABLED,
+      maxFrames: env.SCENES_MAX_FRAMES,
       workerUrlTtlSeconds: 3600,
     },
   });
@@ -144,7 +159,7 @@ export function buildServices(
     storage,
     nested: {
       projects: createProjectsRouter({ controller: new ProjectsController(projectsService), guard: workspaceGuard }),
-      videos: createVideosRouter({ controller: new VideosController(videosService), guard: workspaceGuard, processing, transcripts }),
+      videos: createVideosRouter({ controller: new VideosController(videosService), guard: workspaceGuard, processing, transcripts, scenes }),
       uploads: createUploadsRouter({ controller: new UploadsController(uploadsService), guard: workspaceGuard }),
       billing: createBillingRouter({ controller: billingController, guard: workspaceGuard }),
     },

@@ -127,6 +127,25 @@ const schema = z.object({
   TRANSCRIPTION_ENABLED: booleanString.default(false),
   /** Extra audio on each side of an internal chunk boundary so a word cut by a boundary is complete in a neighbour. */
   AUDIO_CHUNK_OVERLAP_SECONDS: z.coerce.number().min(0).max(30).default(4),
+  /**
+   * Adds the scene stage: scene cuts, representative frames kept in storage, face candidates and quality metrics.
+   * Needs a running scenes worker; no external service or key (it is local OpenCV). When off, the stage never exists.
+   */
+  SCENES_ENABLED: booleanString.default(false),
+  /** Upper bound on stored frames per video. */
+  SCENES_MAX_FRAMES: z.coerce.number().int().min(1).max(500).default(120),
+  /** Scenes longer than this also get extra sample frames. */
+  SCENES_SAMPLE_EVERY_SECONDS: z.coerce.number().min(2).max(600).default(15),
+  /** PySceneDetect ContentDetector threshold; higher finds fewer cuts. */
+  SCENES_THRESHOLD: z.coerce.number().min(5).max(80).default(27),
+  SCENES_MIN_SCENE_SECONDS: z.coerce.number().min(0.2).max(30).default(1.5),
+  SCENES_FRAME_MAX_WIDTH: z.coerce.number().int().min(160).max(3840).default(1280),
+  /**
+   * Adds the visual-analysis stage: a vision model looks at a small, spread-out subset of frames. Needs SCENES_ENABLED and a
+   * visual worker with a model key (the key lives on the worker, never here).
+   */
+  VISUAL_ANALYSIS_ENABLED: booleanString.default(false),
+  VISUAL_MAX_FRAMES: z.coerce.number().int().min(1).max(60).default(12),
 
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15_000),
 
@@ -161,6 +180,9 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
   }
   if (env.PAYMENTS_MODE === 'fake' && !env.DODO_WEBHOOK_SECRET) {
     throw new EnvValidationError(['DODO_WEBHOOK_SECRET: required when PAYMENTS_MODE=fake (webhooks are still verified)']);
+  }
+  if (env.VISUAL_ANALYSIS_ENABLED && !env.SCENES_ENABLED) {
+    throw new EnvValidationError(['VISUAL_ANALYSIS_ENABLED: needs SCENES_ENABLED=true (it analyses the frames scene detection selects)']);
   }
   if (env.PAYMENTS_MODE === 'fake' && env.NODE_ENV === 'production') {
     throw new EnvValidationError(['PAYMENTS_MODE=fake is not allowed in production']);

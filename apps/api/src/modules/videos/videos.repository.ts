@@ -1,6 +1,6 @@
 import { QueryTypes, type Sequelize, type Transaction } from 'sequelize';
 import type { Page, PipelineStage, ProcessingStatus, SourceVideoDto, UploadMode, UploadStatus, VideoStatus } from '@clipo/shared-types';
-import { stageWeights } from '../processing/processing.plan';
+import { stageWeights, type StageFlags } from '../processing/processing.plan';
 import { escapeLike, offsetOf } from '../../common/utils/pagination';
 import type { SourceVideo, VideoUpload } from '../../database/models';
 import type { UploadRecord, VideoRecord } from './videos.types';
@@ -90,17 +90,17 @@ const toUploadRecord = (r: UploadRow): UploadRecord => ({
 });
 
 /** The stage weights from processing.plan, as a SQL CASE, so list and detail views agree on progress. */
-const stageWeightSql = (transcription: boolean) =>
-  `(CASE j.stage ${Object.entries(stageWeights(transcription))
+const stageWeightSql = (flags: StageFlags) =>
+  `(CASE j.stage ${Object.entries(stageWeights(flags))
     .map(([stage, weight]) => `WHEN '${stage}' THEN ${weight}`)
     .join(' ')} ELSE 0 END)`;
 
-const videoSelect = (transcription: boolean) => `
+const videoSelect = (flags: StageFlags) => `
   SELECT v.id, v.workspace_id, v.project_id, p.name AS project_name, v.file_name, v.content_type,
          v.size_bytes, v.status, v.error_message, v.created_at, v.uploaded_at,
          v.processing_status, v.processing_error_code, v.processing_error, v.processing_error_stage,
          v.processing_error_retryable, m.duration_seconds,
-         (SELECT COALESCE(SUM(${stageWeightSql(transcription)} * (CASE WHEN j.status = 'COMPLETED' THEN 100 ELSE j.progress END) / 100.0), 0)::int
+         (SELECT COALESCE(SUM(${stageWeightSql(flags)} * (CASE WHEN j.status = 'COMPLETED' THEN 100 ELSE j.progress END) / 100.0), 0)::int
             FROM processing_jobs j WHERE j.source_video_id = v.id AND j.run = v.processing_run) AS processing_progress
     FROM source_videos v
     JOIN projects p ON p.id = v.project_id
@@ -126,9 +126,9 @@ export class VideosRepository {
   constructor(
     private readonly models: { SourceVideo: typeof SourceVideo; VideoUpload: typeof VideoUpload },
     private readonly sequelize: Sequelize,
-    private readonly transcriptionEnabled = false,
+    flags: StageFlags = { transcription: false, scenes: false, visualAnalysis: false },
   ) {
-    this.VIDEO_SELECT = videoSelect(transcriptionEnabled);
+    this.VIDEO_SELECT = videoSelect(flags);
   }
 
   private readonly VIDEO_SELECT: string;

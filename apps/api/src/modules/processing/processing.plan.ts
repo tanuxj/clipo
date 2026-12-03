@@ -1,17 +1,41 @@
 import type { PipelineStage } from '@clipo/shared-types';
 
-/**
- * Share of the overall progress bar each stage represents. Which stages exist depends on configuration
- * (transcription can be off), so the weights always add up to 100 for the stages that will actually run.
- */
-export function stageWeights(transcription: boolean): Partial<Record<PipelineStage, number>> {
-  return transcription ? { metadata: 10, audio: 30, transcription: 60 } : { metadata: 20, audio: 80 };
+/** Which optional stages are switched on. The first two stages always run. */
+export interface StageFlags {
+  transcription: boolean;
+  scenes: boolean;
+  /** Needs scenes: it looks at the frames scene detection selected. */
+  visualAnalysis: boolean;
 }
 
-export function activeStages(transcription: boolean): PipelineStage[] {
-  return Object.keys(stageWeights(transcription)) as PipelineStage[];
+/** The pipeline for a configuration, in order. */
+export function activeStages(flags: StageFlags): PipelineStage[] {
+  return [
+    'metadata',
+    'audio',
+    ...(flags.transcription ? (['transcription'] as const) : []),
+    ...(flags.scenes ? (['scenes'] as const) : []),
+    ...(flags.scenes && flags.visualAnalysis ? (['visual-analysis'] as const) : []),
+  ];
 }
 
+/** Relative cost of each stage; the progress bar is normalised over the stages that actually run. */
+const RAW_WEIGHTS: Record<PipelineStage, number> = { metadata: 5, audio: 15, transcription: 40, scenes: 30, 'visual-analysis': 10 };
+
+export function stageWeights(flags: StageFlags): Partial<Record<PipelineStage, number>> {
+  const stages = activeStages(flags);
+  const total = stages.reduce((n, s) => n + RAW_WEIGHTS[s], 0);
+  const out: Partial<Record<PipelineStage, number>> = {};
+  for (const s of stages) out[s] = (RAW_WEIGHTS[s] / total) * 100;
+  return out;
+}
+
+/** The stage after `stage`, or null when it is the last. */
+export function nextStage(flags: StageFlags, stage: PipelineStage): PipelineStage | null {
+  const stages = activeStages(flags);
+  const i = stages.indexOf(stage);
+  return i >= 0 && i + 1 < stages.length ? stages[i + 1]! : null;
+}
 export interface AudioChunkPlan {
   index: number;
   /** Where the extracted audio begins, including the lead-in overlap. */
@@ -69,9 +93,9 @@ export function retryDelayMs(attempt: number): number {
 /** Overall percentage from per-stage state, normalised to the stages that run. */
 export function overallProgress(
   stages: { stage: PipelineStage; status: string; progress: number }[],
-  transcription: boolean,
+  flags: StageFlags,
 ): number {
-  const weights = stageWeights(transcription);
+  const weights = stageWeights(flags);
   let total = 0;
   for (const s of stages) {
     const weight = weights[s.stage] ?? 0;

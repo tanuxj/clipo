@@ -5,6 +5,7 @@ import { workspaceOnlyParams } from '../uploads/uploads.validation';
 import { requireWorkspace } from '../../common/guards/auth.guards';
 import type { ProcessingService } from '../processing/processing.service';
 import { EXPORT_CONTENT_TYPES } from '../transcripts/transcript.format';
+import { scenesQuery, type ScenesService } from '../scenes/scenes.service';
 import { exportQuery, transcriptQuery, type TranscriptsService } from '../transcripts/transcripts.service';
 import type { VideosController } from './videos.controller';
 import { downloadQuery, listVideosQuery, videoParams } from './videos.service';
@@ -14,9 +15,10 @@ export function createVideosRouter(deps: {
   controller: VideosController;
   processing: ProcessingService;
   transcripts: TranscriptsService;
+  scenes: ScenesService;
   guard: (minimumRole: WorkspaceRole) => RequestHandler;
 }): Router {
-  const { controller: c, guard, processing, transcripts } = deps;
+  const { controller: c, guard, processing, transcripts, scenes } = deps;
   const router = Router({ mergeParams: true });
 
   router.get('/', validate({ params: workspaceOnlyParams, query: listVideosQuery }), guard('VIEWER'), c.list);
@@ -39,6 +41,12 @@ export function createVideosRouter(deps: {
   router.post('/:videoId/processing/retry', validate({ params: videoParams }), guard('EDITOR'), async (req, res) => {
     const { videoId } = req.validated.params as { videoId: string };
     res.json({ data: await processing.retry(requireWorkspace(req), videoId) });
+  });
+  // Scenes with their frames (signed thumbnail URLs) and any visual analysis.
+  router.get('/:videoId/scenes', validate({ params: videoParams, query: scenesQuery }), guard('VIEWER'), async (req, res) => {
+    const { videoId } = req.validated.params as { videoId: string };
+    const { offset, limit } = req.validated.query as { offset: number; limit: number };
+    res.json({ data: await scenes.list(requireWorkspace(req), videoId, offset, limit) });
   });
   // Transcript: paged for the viewer, and exports for people who want the text or subtitles.
   router.get('/:videoId/transcript', validate({ params: videoParams, query: transcriptQuery }), guard('VIEWER'), async (req, res) => {

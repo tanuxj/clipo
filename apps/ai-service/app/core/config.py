@@ -37,6 +37,18 @@ class Settings(BaseSettings):
     # A synchronous call for a long chunk can take a while; this bounds one HTTP request.
     transcribe_timeout_seconds: float = Field(default=600.0, alias="TRANSCRIBE_TIMEOUT_SECONDS", gt=0)
 
+    # ---- scenes ----
+    # The scene stage reads the whole original once (a small proxy), so allow generous time per second of video.
+    scenes_timeout_factor: float = Field(default=1.0, alias="SCENES_TIMEOUT_FACTOR", gt=0)
+
+    # ---- visual analysis (any OpenAI-compatible chat-completions API with image input) ----
+    # The key lives only on the visual worker. The API never sees it.
+    vision_api_key: str = Field(default="", alias="VISION_API_KEY")
+    vision_base_url: str = Field(default="https://api.openai.com/v1", alias="VISION_BASE_URL")
+    # No default model: names change, and picking one for you would be a guess.
+    vision_model: str = Field(default="", alias="VISION_MODEL")
+    vision_timeout_seconds: float = Field(default=120.0, alias="VISION_TIMEOUT_SECONDS", gt=0)
+
 
 @lru_cache
 def get_settings() -> Settings:

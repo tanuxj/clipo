@@ -195,7 +195,7 @@ describe('the happy path: probe, extract audio, ready', () => {
     const mid = await status(c);
     expect(mid.metadata).toMatchObject({ durationSeconds: 125.5, width: 1280, height: 720, hasAudio: true, videoCodec: 'h264' });
     expect(mid.stages[0]).toMatchObject({ status: 'COMPLETED', progress: 100 });
-    expect(mid.progress).toBe(20);
+    expect(mid.progress).toBe(25); // metadata is 5 of the 20 weight units of a two-stage pipeline
     expect((await outbox(audioJobId!))[0]).toMatchObject({ topic: 'audio', status: 'PENDING' });
 
     // Quota is held as soon as the duration is known (126 s = ceil(125.5)).
@@ -614,6 +614,8 @@ describe('reconciliation', () => {
 
   it('re-publishes a job that has been waiting for a worker too long', async () => {
     const c = await uploaded();
+    // Other tests leave waiting jobs behind in the shared test database; make sure only this one is overdue.
+    await sql(`UPDATE processing_jobs SET updated_at = now() WHERE status IN ('QUEUED','RETRYING') AND id <> :id`, { id: c.jobId });
     await sql(`UPDATE processing_jobs SET updated_at = now() - interval '2 hours' WHERE id = :id`, { id: c.jobId });
     const result = await reconcile();
     expect(result.republished).toBeGreaterThanOrEqual(1);

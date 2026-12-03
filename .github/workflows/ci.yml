@@ -102,6 +102,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: ffmpeg -version | head -1 && ffprobe -version | head -1
       - run: pip install -r requirements.txt
+      # Only the real-face check needs this (a bundled photograph); without it that one test is skipped, not faked.
+      - run: pip install scikit-image
       - run: pytest -q -rs
 
   docker:

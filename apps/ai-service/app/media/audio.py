@@ -4,21 +4,16 @@ Every chunk is decoded and re-encoded from its exact start time, so a chunk's of
 its first sample in the original. Later stages add that offset to chunk-relative timestamps to merge them.
 """
 
-import asyncio
-import contextlib
 from pathlib import Path
-from typing import Awaitable, Callable, Optional
+from typing import Optional
 
-from app.media.errors import JobCancelled, JobError, scrub
+from app.media.errors import JobError, scrub
+from app.media.ffmpeg import CancelledFn, ProgressFn, parse_progress_line, run_ffmpeg  # noqa: F401 (re-exported for callers and tests)
 from app.media.probe import run_ffprobe
 
 SAMPLE_RATE = 16_000  # what speech-to-text providers want
 CHANNELS = 1
 FORMAT = "flac"  # lossless, about half the size of WAV
-
-ProgressFn = Callable[[float], Awaitable[None]]
-CancelledFn = Callable[[], bool]
-
 
 def build_ffmpeg_args(ffmpeg: str, source: str, out_path: str, start: float, duration: float) -> list[str]:
     """argv for one chunk. Seeking before -i keeps long inputs fast; re-encoding keeps it sample-accurate."""
@@ -39,18 +34,6 @@ def build_ffmpeg_args(ffmpeg: str, source: str, out_path: str, start: float, dur
         "-progress", "pipe:1",
         out_path,
     ]
-
-
-def parse_progress_line(line: str) -> Optional[float]:
-    """Seconds of output produced so far, from an `-progress` line, or None for any other line."""
-    key, _, value = line.strip().partition("=")
-    if key in ("out_time_us", "out_time_ms"):  # both are microseconds in practice (ffmpeg's ms key is a long-standing misnomer)
-        try:
-            micro = int(value)
-        except ValueError:
-            return None
-        return max(0.0, micro / 1_000_000)
-    return None
 
 
 def classify_ffmpeg_failure(stderr: str) -> JobError:
@@ -76,52 +59,14 @@ async def extract_chunk(
     is_cancelled: CancelledFn = lambda: False,
 ) -> None:
     """Writes one FLAC chunk. Raises JobCancelled if asked to stop, JobError on failure; always reaps ffmpeg."""
-    args = build_ffmpeg_args(ffmpeg, source, str(out_path), start, duration)
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-    except FileNotFoundError as exc:
-        raise JobError("WORKER_MISCONFIGURED", "ffmpeg is not installed on the worker.", True) from exc
-
-    assert proc.stdout is not None and proc.stderr is not None
-    # Drain stderr concurrently so a chatty ffmpeg can never block on a full pipe.
-    stderr_task = asyncio.ensure_future(proc.stderr.read())
-    loop = asyncio.get_event_loop()
-    deadline = loop.time() + 300 + duration * timeout_factor
-
-    async def stop() -> None:
-        if proc.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                proc.kill()
-        await proc.wait()
-
-    try:
-        while True:
-            if is_cancelled():
-                await stop()
-                raise JobCancelled()
-            if loop.time() > deadline:
-                await stop()
-                raise JobError("FFMPEG_TIMEOUT", "Extracting the audio took too long. Retrying.", True)
-            try:
-                raw = await asyncio.wait_for(proc.stdout.readline(), timeout=1.0)
-            except asyncio.TimeoutError:
-                continue
-            if not raw:
-                break  # EOF: ffmpeg has finished
-            seconds = parse_progress_line(raw.decode("utf-8", "replace"))
-            if seconds is not None and on_progress is not None and duration > 0:
-                await on_progress(min(1.0, seconds / duration))
-        await proc.wait()
-        stderr = (await stderr_task).decode("utf-8", "replace")
-    except BaseException:
-        await stop()
-        stderr_task.cancel()
-        raise
-
-    if proc.returncode != 0:
-        raise classify_ffmpeg_failure(stderr)
+    await run_ffmpeg(
+        build_ffmpeg_args(ffmpeg, source, str(out_path), start, duration),
+        duration=duration,
+        timeout_factor=timeout_factor,
+        classify=classify_ffmpeg_failure,
+        on_progress=on_progress,
+        is_cancelled=is_cancelled,
+    )
     if not out_path.exists() or out_path.stat().st_size == 0:
         raise JobError("FFMPEG_FAILED", "Extracting the audio produced no output.", True)
 

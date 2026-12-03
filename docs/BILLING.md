@@ -95,7 +95,7 @@ outage without locking out payers immediately). A scheduled cancellation keeps a
 Quantities are integers (seconds). Every step is idempotent: the same `idempotencyKey` returns the same reservation, settling twice
 writes one ledger row, releasing twice is a no-op. Operations for one workspace are serialised with a Postgres advisory lock, so
 concurrent jobs cannot all fit under the same remaining quota (tested with 6 simultaneous reservations: exactly 3 succeed). Usage is counted
-per billing period (the subscription's `current_period_start`), so a renewal starts at zero. Ingestion is the first caller: it reserves the video's duration once the probe succeeds (key `ingest:{videoId}:{run}`), settles it when the last stage finishes (audio extraction, or transcription when `TRANSCRIPTION_ENABLED`; with transcription it settles only after every chunk has arrived), and releases it on failure, cancel or delete.
+per billing period (the subscription's `current_period_start`), so a renewal starts at zero. Ingestion is the first caller: it reserves the video's duration once the probe succeeds (key `ingest:{videoId}:{run}`), settles it when the LAST configured stage finishes (audio, transcription, scenes or visual analysis, whichever is last; each settles only after its own completeness check), re-reserves it when a failed expensive stage is resumed,, and releases it on failure, cancel or delete.
 
 ## Audit
 

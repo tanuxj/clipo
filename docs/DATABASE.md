@@ -71,6 +71,14 @@ requests cannot both claim the same transition. Every repository query takes `wo
 | `transcripts` | one per video (unique `source_video_id`); language, word/segment counts, `speaker_labels` (true only for single-chunk videos), provider and model |
 | `transcript_segments` | primary key `(transcript_id, idx)`; `speaker`, `start_seconds`, `end_seconds`, `text`, `words` JSONB; index on `(transcript_id, start_seconds)` for "what was said between t1 and t2" |
 
+
+## Schema added in phase 7 (scenes and visual analysis)
+
+| Table | Notes |
+| --- | --- |
+| `scenes` | one set per video (a new run replaces it); `idx`, `start_seconds`, `end_seconds`; unique `(source_video_id, idx)`; scenes tile `[0, duration]` |
+| `video_frames` | `scene_id`, `kind` (`SCENE_KEY`/`SAMPLE`), `timestamp_seconds`, `storage_key` (unique), size, `sharpness`, `brightness`, `faces` JSONB (0-1 boxes), `selected` (chosen for analysis), `analysis` JSONB (validated), `analysis_error`, provider and model; partial index over selected frames |
+
 Deleting a video cascades to all of these; its objects under `.../audio/{videoId}/` are removed from storage first.
 
 ## Rules for new tables

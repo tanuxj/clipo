@@ -77,6 +77,15 @@ class JobApiClient:
         )
         return bool(data.get("continue"))
 
+    async def frame_urls(self, job_id: str, worker_id: str, attempt: int, count: int) -> list[dict]:
+        """Signed upload URLs for frames 0..count-1, asked for once the worker knows how many frames it kept."""
+        data = await self._post(f"/jobs/{job_id}/frame-urls", {"workerId": worker_id, "attempt": attempt, "count": count})
+        return data["urls"]
+
+    async def submit_analysis(self, job_id: str, worker_id: str, attempt: int, frame_id: str, body: dict) -> dict:
+        """Stores one frame's validated analysis (or its failure) now, so a retry does not pay a model twice for it."""
+        return await self._post(f"/jobs/{job_id}/frames/{frame_id}/analysis", {"workerId": worker_id, "attempt": attempt, **body})
+
     async def submit_chunk(self, job_id: str, worker_id: str, attempt: int, index: int, body: dict) -> dict:
         """Stores one transcribed chunk now, so a retry of the job does not pay for it again."""
         return await self._post(f"/jobs/{job_id}/chunks/{index}", {"workerId": worker_id, "attempt": attempt, **body})

@@ -139,7 +139,7 @@ export const PROCESSING_STATUSES = ['NOT_STARTED', 'QUEUED', 'PROCESSING', 'READ
 export type ProcessingStatus = (typeof PROCESSING_STATUSES)[number];
 
 /** Stages implemented so far, in order. Later phases append (transcription, scenes, ...). */
-export const PIPELINE_STAGES = ['metadata', 'audio', 'transcription'] as const;
+export const PIPELINE_STAGES = ['metadata', 'audio', 'transcription', 'scenes', 'visual-analysis'] as const;
 export type PipelineStage = (typeof PIPELINE_STAGES)[number];
 
 export interface ProcessingErrorDto {
@@ -244,6 +244,76 @@ export interface TranscriptDto {
   nextOffset: number | null;
 }
 
+// ---- Scenes, frames and visual analysis (spec section 7, stages 5-6) ------------------
+export const CONTENT_TYPES = ['talking_head', 'screen_share', 'slides', 'whiteboard', 'product', 'b_roll', 'text_graphic', 'other'] as const;
+export type ContentType = (typeof CONTENT_TYPES)[number];
+export const SPEAKER_POSITIONS = ['left', 'center', 'right', 'multiple', 'none'] as const;
+export const VERTICAL_CROP_RATINGS = ['good', 'risky', 'poor'] as const;
+
+/** Structured, validated result of a vision model looking at one frame. Never free-form model output. */
+export interface FrameAnalysisDto {
+  contentType: ContentType;
+  peopleCount: number;
+  speakerPosition: (typeof SPEAKER_POSITIONS)[number];
+  subject: string;
+  hasOnScreenText: boolean;
+  /** Whether a 9:16 crop of this frame is likely to work. */
+  verticalCrop: (typeof VERTICAL_CROP_RATINGS)[number];
+  verticalCropReason: string;
+}
+
+/** A face candidate: a box in 0-1 coordinates of the frame (x, y = top-left). Frontal faces only. */
+export interface FaceBoxDto {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface FrameDto {
+  id: string;
+  index: number;
+  /** 'SCENE_KEY' is a scene's representative frame; 'SAMPLE' is an extra frame inside a long scene. */
+  kind: 'SCENE_KEY' | 'SAMPLE';
+  /** Seconds from the start of the original video. */
+  timestamp: number;
+  width: number;
+  height: number;
+  /** Short-lived signed URL of the JPEG. */
+  url: string;
+  faces: FaceBoxDto[];
+  sharpness: number;
+  brightness: number;
+  /** Chosen for visual analysis (a small, spread-out subset; not every frame goes to a model). */
+  selected: boolean;
+  analysis: FrameAnalysisDto | null;
+  analysisError: string | null;
+}
+
+export interface SceneDto {
+  index: number;
+  start: number;
+  end: number;
+  frames: FrameDto[];
+}
+
+export interface ScenesSummaryDto {
+  sceneCount: number;
+  frameCount: number;
+  framesWithFaces: number;
+  selectedCount: number;
+  analyzedCount: number;
+  analysisProvider: string | null;
+  analysisModel: string | null;
+}
+
+export interface ScenesDto {
+  videoId: string;
+  summary: ScenesSummaryDto;
+  scenes: SceneDto[];
+  nextOffset: number | null;
+}
+
 export interface VideoProcessingDto {
   videoId: string;
   status: ProcessingStatus;
@@ -256,6 +326,8 @@ export interface VideoProcessingDto {
   audio: AudioArtifactDto[];
   /** Present once transcription has finished. */
   transcript: TranscriptSummaryDto | null;
+  /** Present once scene detection has finished. */
+  scenes: ScenesSummaryDto | null;
   events: ProcessingEventDto[];
 }
 

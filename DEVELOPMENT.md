@@ -68,6 +68,11 @@ python -m app.workers.main --stage metadata &
 python -m app.workers.main --stage audio
 ```
 
+Scenes are opt-in too: `SCENES_ENABLED=true` on the API and the `scenes-worker` (included in `--profile apps`; on the host,
+`python -m app.workers.main --stage scenes`). It needs no key. Visual analysis adds `VISUAL_ANALYSIS_ENABLED=true`, `VISION_API_KEY`, `VISION_MODEL` (and optionally
+`VISION_BASE_URL`) and `--profile visual` (or `--stage visual-analysis`). OpenCV is pinned to 4.x in `requirements.txt` on purpose; do not let it float to 5.
+The tests that detect a real face use scikit-image's bundled photograph: `pip install scikit-image` first or that one test is skipped.
+
 Transcription is opt-in: `ELEVENLABS_API_KEY=... TRANSCRIPTION_ENABLED=true` and `docker compose --profile apps --profile transcription up -d --build`
 (or `python -m app.workers.main --stage transcription` on the host). Without a key you can still exercise the whole stage against a stand-in that
 speaks Scribe's documented response shape: point `ELEVENLABS_BASE_URL` at it (`host.docker.internal` from a container). **Always rebuild the `migrate`

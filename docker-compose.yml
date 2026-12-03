@@ -102,6 +102,15 @@ services:
       AUDIO_CHUNK_OVERLAP_SECONDS: ${AUDIO_CHUNK_OVERLAP_SECONDS:-4}
       # Adds the transcription stage. Needs the transcription-worker (profile `transcription`) and an ELEVENLABS_API_KEY.
       TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
+      # Scene detection + frames (local OpenCV, no key). Needs the scenes-worker. Visual analysis also needs the visual-worker.
+      SCENES_ENABLED: ${SCENES_ENABLED:-false}
+      SCENES_MAX_FRAMES: ${SCENES_MAX_FRAMES:-120}
+      SCENES_SAMPLE_EVERY_SECONDS: ${SCENES_SAMPLE_EVERY_SECONDS:-15}
+      SCENES_THRESHOLD: ${SCENES_THRESHOLD:-27}
+      SCENES_MIN_SCENE_SECONDS: ${SCENES_MIN_SCENE_SECONDS:-1.5}
+      SCENES_FRAME_MAX_WIDTH: ${SCENES_FRAME_MAX_WIDTH:-1280}
+      VISUAL_ANALYSIS_ENABLED: ${VISUAL_ANALYSIS_ENABLED:-false}
+      VISUAL_MAX_FRAMES: ${VISUAL_MAX_FRAMES:-12}
       # Storage: defaults target the local s3 container. For real R2 set all R2_* in .env and
       # override COMPOSE_R2_ENDPOINT to your https endpoint.
       R2_ENDPOINT: ${COMPOSE_R2_ENDPOINT:-http://s3:9000}
@@ -202,6 +211,31 @@ services:
     environment:
       <<: *worker_env
       WORKER_CONCURRENCY: ${AUDIO_WORKER_CONCURRENCY:-2}
+    healthcheck: *worker_health
+
+  # Scene detection and frame extraction (local OpenCV + PySceneDetect). CPU-heavy: it decodes the whole video once.
+  # Idle unless SCENES_ENABLED=true on the API.
+  scenes-worker:
+    <<: *worker
+    command: ["python", "-m", "app.workers.main", "--stage", "scenes"]
+    environment:
+      <<: *worker_env
+      WORKER_CONCURRENCY: ${SCENES_WORKER_CONCURRENCY:-1}
+    healthcheck: *worker_health
+
+  # Visual analysis: a vision model looks at a few selected frames. Opt-in:
+  # `docker compose --profile apps --profile visual up -d`, with VISION_API_KEY and VISION_MODEL set and VISUAL_ANALYSIS_ENABLED=true.
+  # The key lives only on this worker. Any OpenAI-compatible chat-completions endpoint with image input works.
+  visual-worker:
+    <<: *worker
+    profiles: [visual]
+    command: ["python", "-m", "app.workers.main", "--stage", "visual-analysis"]
+    environment:
+      <<: *worker_env
+      WORKER_CONCURRENCY: ${VISUAL_WORKER_CONCURRENCY:-2}
+      VISION_API_KEY: ${VISION_API_KEY:?set VISION_API_KEY in .env to run the visual worker}
+      VISION_MODEL: ${VISION_MODEL:?set VISION_MODEL in .env to run the visual worker}
+      VISION_BASE_URL: ${VISION_BASE_URL:-https://api.openai.com/v1}
     healthcheck: *worker_health
 
   # Speech-to-text (ElevenLabs Scribe). Opt-in: `docker compose --profile apps --profile transcription up -d`, with

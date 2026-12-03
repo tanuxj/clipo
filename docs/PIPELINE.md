@@ -1,8 +1,8 @@
 # Processing pipeline
 
-After an upload completes, a video is inspected (FFprobe), its audio extracted (FFmpeg), and optionally transcribed (ElevenLabs Scribe) by
-Python workers, with live progress, retries and cancellation (phases 5-6). Later phases (scenes, highlights, rendering)
-add stages to the same machinery.
+After an upload completes, a video is inspected (FFprobe), its audio extracted (FFmpeg), and optionally transcribed (ElevenLabs Scribe), cut into scenes with
+representative frames, and have a few frames analysed by a vision model, by Python workers with live progress, retries and cancellation (phases 5-7). Later phases
+(highlights, rendering) add stages to the same machinery. Which optional stages run is configuration.
 
 ## Flow
 
@@ -129,6 +129,71 @@ Verified: everything above against a **stand-in** that speaks Scribe's documente
 To run it: set `ELEVENLABS_API_KEY`, set `TRANSCRIPTION_ENABLED=true` on the API, and start the worker:
 `docker compose --profile apps --profile transcription up -d --build`.
 
+## Stages 5 and 6: scenes, frames and visual analysis (phase 7)
+
+Both are opt-in. `SCENES_ENABLED` adds the **scenes** stage; `VISUAL_ANALYSIS_ENABLED` (which requires scenes: the API refuses to start otherwise) adds
+**visual-analysis** after it. The pipeline is built from configuration: `metadata -> audio -> [transcription] -> [scenes] -> [visual-analysis]`, the progress
+bar is normalised over the stages that run, and quota is settled when the LAST configured stage completes.
+
+### Scenes (local, no key, no paid service)
+
+```
+scenes-worker
+  start -> { inputUrl, durationSeconds, threshold, minSceneSeconds, maxFrames, sampleEverySeconds, frameMaxWidth }
+  ffmpeg: ONE pass over the original -> 320 px, 8 fps proxy        (the only full decode; progress and cancel supported)
+  PySceneDetect ContentDetector on the proxy -> cuts               (fast; timing is preserved, so cuts map straight back)
+  plan frames: a key frame in the middle of every scene, extra samples in long scenes, longest scenes first within the budget
+  ffmpeg: cut each chosen frame from the ORIGINAL (fast seek, max width, JPEG)
+  OpenCV per frame: sharpness, exposure, face candidates (Haar cascade)
+  POST /jobs/:id/frame-urls {count} -> upload URLs  ->  PUT each JPEG  ->  complete { scenes, frames }
+API: validates, HEADs every frame in storage, stores scenes + frames, (selects frames for analysis), queues the next stage
+```
+
+- **Scenes tile the video**: the API accepts a result only if scenes start at 0, are contiguous, and end at the duration (it snaps tiny rounding differences and rejects anything else),
+  and every frame lies inside its scene. A detector that skipped half the video is a failure, not a result.
+- **A video with no cuts** is one scene; long scenes still get sample frames every `SCENES_SAMPLE_EVERY_SECONDS` (default 15 s).
+- **Budget**: at most `SCENES_MAX_FRAMES` (default 120) stored per video.
+- **Faces are candidates, not identities**: OpenCV's Haar frontal-face cascade finds frontal faces only, will miss turned heads and will sometimes see a face that is not there. Boxes are 0-1 fractions of the
+  picture. Phase 9's smart crop should treat them as a hint with a centre-crop fallback. (OpenCV is pinned to 4.x: version 5 dropped this cascade.)
+- **Sharpness and exposure** are informational (variance of the Laplacian on a picture capped at 640 px, and mean luma). Sharpness cannot tell blur from a flat picture, so it never excludes a frame.
+- Frames are stored as `workspaces/{ws}/projects/{p}/frames/{videoId}/run-{run}/frame-0000.jpg`; the browser gets short-lived signed URLs from `GET .../scenes`.
+
+### Visual analysis (a model looks at a few frames)
+
+A vision model is the one paid, third-party part, and **only a small, spread-out subset of frames is sent** (`VISUAL_MAX_FRAMES`, default 12; the spec says not to send every frame).
+
+- **Which frames**: the timeline is split into that many equal buckets and each contributes its best frame: usable exposure first (not nearly black or blown out), then one with a face, then a scene's key frame, then the sharper
+  picture. Even coverage, deterministic, tested.
+- **Provider**: any OpenAI-compatible chat-completions endpoint that accepts an image (OpenAI, OpenRouter, Gemini's compatibility endpoint, ...), configured with `VISION_BASE_URL`, `VISION_MODEL` (no default on purpose) and
+  `VISION_API_KEY`. The key lives only on the visual worker. The request asks for a JSON object (`temperature 0`, `response_format json_object`, low image detail).
+- **The model's answer is untrusted**: the frame and any text inside it may try to instruct the model, so the system prompt says to treat the picture as data, and the reply is parsed against a strict schema in the worker AND again by the API:
+  `contentType` (enum), `peopleCount` (0-50), `speakerPosition` (enum), `subject` (cleaned, <= 200 chars), `hasOnScreenText`, `verticalCrop` (`good`/`risky`/`poor`: will a 9:16 crop keep the content) and its reason.
+  Unknown keys are dropped, control and bidi characters are stripped, nothing is repaired or executed, and the UI renders the text escaped.
+- **Per-frame vs service failures**: an answer that is unusable for ONE frame (chatter instead of JSON, a refusal, a 400 for that image) is recorded on that frame (`analysisError`) and does not fail the video. A problem with the *service*
+  (bad key, no credit, rate limiting, outage) fails or retries the stage. 429 and 5xx are retried in place (Retry-After honoured, capped at 60 s), then by the job.
+- **Saved as it goes**: each frame's result is stored the moment it arrives, so a retry skips frames already done and never pays the model twice for a picture.
+
+### Retry resumes at the failed stage
+
+A failure in `transcription`, `scenes` or `visual-analysis` no longer restarts the whole pipeline. Retry **resumes the failed stage in the same run**: the outputs of the stages before it (audio, the
+paid-for transcript chunks, scenes and finished analyses) are kept, quota is held again for the resumed work (it was released when the stage failed, and this can answer `402`), attempts start over, and the event log
+says `resumed`. A failure in `metadata` or `audio` (cheap) still starts a fresh run. On a failed stage only that stage's own partial output is deleted (partial audio, partial frames); a failed transcription keeps its saved chunks.
+Verified on the real stack: after a vision-account failure, Retry finished the video **without calling the transcription provider again**.
+
+### Failure codes added
+
+`PROVIDER_AUTH` / `PROVIDER_RATE_LIMITED` / `PROVIDER_UNAVAILABLE` / `PROVIDER_TIMEOUT` (vision service, same meanings as for transcription), `FRAME_FAILED` (a frame could not be extracted or read back), `ANALYSIS_INCOMPLETE` (completion arrived while selected frames still had no result).
+
+### What is verified and what is not
+
+Verified end to end on the real stack with real ffmpeg, PySceneDetect and OpenCV: a 48 s video with hard cuts at 12/24/36 s gave exactly those cuts (+-0.5 s), a real photograph of a face was found and boxed while synthetic scenes had no faces,
+the right picture reached the model (each stored answer carries the hash of the stored frame it was about), outage recovery, hostile model output, and resume-without-repaying. **Never run against a real vision model**: the only stand-in is
+a local server that speaks the chat-completions shape. Unknowns: the real model's accuracy, how well different models follow the JSON-only instruction (the schema check turns a bad answer into a recorded per-frame error),
+real cost per image, and whether a given vendor honours `response_format` and `detail: low`. Also unmeasured: scene detection on long (hour-plus) source files, and Haar face detection on real footage beyond one photograph.
+**Privacy:** frames of the customer's video go to the vision provider. Cover it in the privacy policy.
+
+To run: `SCENES_ENABLED=true` on the API and the `scenes-worker` (part of `--profile apps`); add `VISUAL_ANALYSIS_ENABLED=true`, `VISION_API_KEY`, `VISION_MODEL`, and `--profile visual` for the analysis stage.
+
 ## User actions and API
 
 See `docs/API.md` for the endpoints. **Retry starts a new run from the first stage** (there is no stage-level resume yet); the probe
@@ -146,6 +211,11 @@ is cheap and the audio is idempotent per run. Cancelled and failed runs stay in 
 | `TRANSCRIPTION_ENABLED` | false | Adds the transcription stage (needs the transcription worker and an ElevenLabs key) |
 | `AUDIO_CHUNK_OVERLAP_SECONDS` | 4 | Padding each side of an internal chunk boundary (only used with transcription) |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_BASE_URL`, `TRANSCRIBE_TIMEOUT_SECONDS` | none, `scribe_v2`, ElevenLabs, 600 | Worker only. Never given to the API or browser |
+| `SCENES_ENABLED` | false | Adds the scenes stage (needs the scenes worker; local, no key) |
+| `SCENES_MAX_FRAMES`, `SCENES_SAMPLE_EVERY_SECONDS`, `SCENES_THRESHOLD`, `SCENES_MIN_SCENE_SECONDS`, `SCENES_FRAME_MAX_WIDTH` | 120, 15, 27, 1.5, 1280 | Detection and frame budget |
+| `VISUAL_ANALYSIS_ENABLED` | false | Adds visual analysis; requires `SCENES_ENABLED` |
+| `VISUAL_MAX_FRAMES` | 12 | Frames sent to a model, at most |
+| `VISION_API_KEY`, `VISION_MODEL`, `VISION_BASE_URL`, `VISION_TIMEOUT_SECONDS` | none, none, OpenAI, 120 | Worker only. Never given to the API or browser |
 | `PROCESSING_RECONCILER_ENABLED` | true | Runs in the API process every 60 s; move to the scheduler worker before scaling out |
 | `WORKER_CONCURRENCY`, `HEARTBEAT_SECONDS`, `PROBE_TIMEOUT_SECONDS`, `FFMPEG_TIMEOUT_FACTOR`, `SHUTDOWN_GRACE_SECONDS` | see `apps/ai-service/app/core/config.py` | Worker side |
 
@@ -178,3 +248,5 @@ dead-letter queues yet.
 - Usage is settled after audio extraction, so ingestion is what consumes processing minutes in this phase. Later stages should decide whether they
   extend that reservation or add their own.
 - Audio chunks are cut sequentially in one worker; parallel chunking is a possible speed-up.
+- The scene stage decodes the whole original once; its time scales with video length and was only measured on short test videos. The proxy is deleted before frame work to keep disk use small.
+- Signed URLs given to a scene job last 1 hour like every worker URL, so a scene job on a very long video that outlasts it would retry.
