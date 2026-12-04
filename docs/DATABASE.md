@@ -79,7 +79,15 @@ requests cannot both claim the same transition. Every repository query takes `wo
 | `scenes` | one set per video (a new run replaces it); `idx`, `start_seconds`, `end_seconds`; unique `(source_video_id, idx)`; scenes tile `[0, duration]` |
 | `video_frames` | `scene_id`, `kind` (`SCENE_KEY`/`SAMPLE`), `timestamp_seconds`, `storage_key` (unique), size, `sharpness`, `brightness`, `faces` JSONB (0-1 boxes), `selected` (chosen for analysis), `analysis` JSONB (validated), `analysis_error`, provider and model; partial index over selected frames |
 
-Deleting a video cascades to all of these; its objects under `.../audio/{videoId}/` are removed from storage first.
+## Schema added in phase 8 (highlights)
+
+| Table | Notes |
+| --- | --- |
+| `highlight_windows` | what the model proposed for each transcript window, saved as each answer arrives (`proposals` JSONB, `error`); unique `(source_video_id, run, idx)`; a retry skips windows with no error |
+| `highlight_results` | one row per video: scoring version, provider, model, section/failed-section/proposed counts, `rejected` JSONB (reason -> count) and the plain-language `note` |
+| `highlight_candidates` | the validated, scored, ranked moments: `rank` (unique per video), `start_seconds`/`end_seconds`, `title`, `hook`, `summary`, `category`, `excerpt` (from the transcript), `score` (0-100), `dimensions` JSONB (per-dimension score, weight, reason), `status` (`SUGGESTED`/`SELECTED`/`DISMISSED`) |
+
+Deleting a video cascades to all of these; its objects under `.../audio/{videoId}/` and `.../frames/{videoId}/` are removed from storage first.
 
 ## Rules for new tables
 

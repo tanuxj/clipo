@@ -1,6 +1,6 @@
 # int.md – implementation notes, gaps and test status
 
-Last updated: 2026-12-03 (Phase 7 – scenes and visual analysis)
+Last updated: 2026-12-04 (Phase 8 – highlight detection)
 
 ## Implemented and verified
 
@@ -122,6 +122,25 @@ Last updated: 2026-12-03 (Phase 7 – scenes and visual analysis)
   delete the audio of earlier stages and Retry restarted everything, re-paying the transcription provider (Retry now resumes); the Python tests' HTTP patch replaced the API client's transport (test fixture only); and the API lost
   a startup race with RabbitMQ after Docker restarted (it recovered on its own via its restart policy; compose `depends_on` waits for RabbitMQ's healthcheck, which was simply slow).
 
+**Phase 8 - highlight detection (2026-12-04)** - the pipeline is verified for real; the language MODEL is a stand-in
+- Jest: 443 tests (23 suites). New: the rules on hand-made transcripts (window planning: coverage, overlap, progress, determinism; sentence-boundary resolution; every rejection reason; quotes that differ only in case/punctuation pass and quotes from
+  outside the range do not vouch; model-supplied times, scores, status and rank ignored; control/bidi text cleaned; visual left out of the total without picture data and the rest re-weighted; duplicate removal across windows in either order; ranking
+  and ties; the shortfall explanation), and the stage through the real internal protocol (stage chaining, windows handed to the worker, per-window saving, completion creating ranked candidates, quota settled once and only when the stage really completes,
+  all-sections-failed failing retryably without charging, sections with no answer refused, **Retry resuming in the same run without re-asking answered windows**, access control: viewers read but cannot change, other workspaces get 404, cleanup on delete).
+  One multipart-upload test (`uploads.test.ts`) timed out at 30 s in the full run while a Docker build and the whole stack were running; it passes alone (30/30).
+- pytest: 237 tests in the image (196 before): the prompt (segment numbers and clock times, fences that text cannot close or forge, picture descriptions only when present), answer parsing (only the keys the API reads are forwarded), the OpenAI-compatible
+  text client against `MockTransport` (exact request, every error class, no vendor text or key leaked), and the handler (answered windows skipped, an unusable answer asked once more then recorded, service errors failing the job while keeping saved windows).
+- **Real-stack run, 33/33** (all containers incl. the highlights worker; stand-ins only for ElevenLabs (scripted speech), the vision model and the language model): six stages complete and the video is READY; three candidates ranked by score, each starting
+  and ending exactly on a transcript segment boundary with an excerpt that really is in the transcript, inside the requested range; the score equals the weighted total computed by the server and visual was scored because frames were analysed; the model was asked
+  once with the picture descriptions; usage settled once at the very end; the LLM key is not in the API container; select/dismiss persist; another workspace can neither read nor change; a 150 s video in three audio chunks shown in two overlapping windows gave
+  candidates from both halves, no pair overlapping by more than half, all on segment boundaries; an outage mid-way recovered with each window answered exactly once; **invented output** (a fabricated quote, an out-of-range moment, extra keys such as times, score,
+  status and rank, markup and instruction-like text) was dropped and counted or stored as inert text; an empty answer completed with an explanation; a model that only chats failed the stage retryably with quota released, kept the transcript and scenes, and **Retry
+  resumed in the same run without calling the speech provider again** (settled once after); an account problem failed at once with a generic message; delete removed everything.
+- **Real-browser run, 10/10**: six stages Ready, "Find highlights" done, three ranked cards with scores and time ranges, "Why this score?" lists all eight dimensions with score and weight, clicking a time range jumps the preview, select and dismiss persist across a
+  reload, sort by score/in order, a hostile title shown as literal text with no element created and no dialog, no console errors.
+- Bugs found by running it: none in the product code on this run (the three failures along the way were my own test assertions: `innerText` of uppercase `.label` text). Earlier in the build a stale `\r\r\n` in the working copy of `processing.service.ts`
+  (left by an old patch script; git stores LF) broke my patch tool and was normalised. The compose start tripped on RabbitMQ's slow healthcheck again; re-running `up -d` fixed it.
+
 ## Not built yet
 
 - **Invitations**, password reset, email verification, profile/password change, workspace deletion, ownership
@@ -130,7 +149,7 @@ Last updated: 2026-12-03 (Phase 7 – scenes and visual analysis)
 - Audit log for sensitive actions (`AuditLog` model not created).
 - Session management UI (list/revoke devices); the API revokes sessions but exposes no list endpoint.
 - Plans, quotas and limits on workspaces per user.
-- Highlights, rendering, editor, publishing (phases 8+).
+- Clip rendering, editor, publishing (phases 9+).
 - **Real Cloudflare R2**: never exercised. Everything was run against a local S3-compatible container (RustFS). Follow
   "Going live with R2" in `docs/STORAGE.md` and record the result here.
 - Orphan reconciliation between bucket and database; thumbnails (spec stage list; the `thumbnails` queue exists but nothing uses it),
@@ -151,6 +170,15 @@ Last updated: 2026-12-03 (Phase 7 – scenes and visual analysis)
 - Webhook handler runs inline in the API process; fine at this volume, move behind the queue if processing ever gets slow.
 
 ## Known limitations / decisions to revisit
+
+- **Highlights have never run against a real language model** (no key). Unknown: whether a real model finds *good* moments (the stand-in picks by a fixed rule, so the quality of what is found is unmeasured), how reliably a given model returns JSON-only and
+  quotes verbatim (an unusable window answer is asked once more, then recorded as a failed section; an invented quote is rejected), tokens and cost per hour of video (about one 8-minute window per call, plus overlap), and whether the vendor honours
+  `response_format: json_object`. The eight dimension scores are the model's own judgement, uncalibrated against any human ranking; treat the score as ordering, not as a measure. **Privacy:** the transcript, and frame descriptions if visual analysis is on, go to that vendor; cover it in the privacy policy.
+- Highlight rules are conservative on purpose and will drop some good moments: a quote the model paraphrased, a clip that cannot end on a sentence inside the length limit, a transcript whose segments never end on punctuation (Scribe usually punctuates; the
+  rule falls back to the last complete sentence or rejects), moments needing more than the length range. The length range is global (`HIGHLIGHT_MIN/MAX_SECONDS`), not yet chosen per request in the UI.
+- Duplicate removal compares time overlap only (more than half of the shorter clip). Two different moments that say the same thing in different places are both kept.
+- Selecting a highlight only records the choice; rendering it as a clip is phase 9. Re-running detection (a new run) replaces the candidates and their selections.
+- A window whose answer failed (recorded as a failed section) is not retried unless the whole stage is retried; the note says how many sections could not be analysed.
 
 - **Visual analysis has never run against a real vision model** (no key). Unknown: accuracy, how reliably a given model returns JSON-only (a bad answer becomes a recorded per-frame error, not a failure), cost per image,
   and whether the chosen vendor honours `response_format: json_object` and `detail: low`. **Privacy:** frames of customers' videos go to that vendor; cover it in the privacy policy.

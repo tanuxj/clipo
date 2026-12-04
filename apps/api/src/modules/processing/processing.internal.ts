@@ -20,6 +20,7 @@ export function requireInternalToken(expected: string): RequestHandler {
 
 const jobParams = z.object({ jobId: z.uuid() });
 const chunkParams = z.object({ jobId: z.uuid(), index: z.coerce.number().int().min(0).max(1000) });
+const windowParams = z.object({ jobId: z.uuid(), index: z.coerce.number().int().min(0).max(2000) });
 const frameParams = z.object({ jobId: z.uuid(), frameId: z.uuid() });
 const claim = { workerId: z.string().min(1).max(128), attempt: z.number().int().min(1) };
 const startBody = z.object({ workerId: claim.workerId });
@@ -69,6 +70,11 @@ export function createInternalJobsRouter(service: ProcessingService, token: stri
   router.post('/:jobId/frames/:frameId/analysis', validate({ params: frameParams }), async (req, res) => {
     const p = req.validated.params as { jobId: string; frameId: string };
     ok(res, await service.submitAnalysis(p.jobId, p.frameId, req.body));
+  });
+  // Highlight stage: one transcript window's proposals, saved at once so a retry skips it.
+  router.post('/:jobId/windows/:index', validate({ params: windowParams }), async (req, res) => {
+    const p = req.validated.params as { jobId: string; index: number };
+    ok(res, await service.submitWindow(p.jobId, p.index, req.body));
   });
   router.post('/:jobId/complete', validate({ params: jobParams, body: completeBody }), async (req, res) => {
     const b = body<z.infer<typeof completeBody>>(req);

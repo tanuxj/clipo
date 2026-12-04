@@ -8,7 +8,7 @@ Browser ──> Nginx ──> web (Next.js)
                           │ ├────────> Redis        (cache, locks, rate limits)
                           │ └────────> outbox ──> RabbitMQ ──> workers (Python)
                           └ (signed URLs) ──> Cloudflare R2  [milestone 3]
-metadata-, audio-, transcription-, scenes-, visual-worker (Python)  [phases 5-7, see docs/PIPELINE.md]
+metadata-, audio-, transcription-, scenes-, visual-, highlights-worker (Python)  [phases 5-8, see docs/PIPELINE.md]
 workers later: highlights, rendering [phases 8-9]
 ```
 

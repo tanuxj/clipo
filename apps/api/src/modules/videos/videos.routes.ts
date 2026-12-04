@@ -6,6 +6,8 @@ import { requireWorkspace } from '../../common/guards/auth.guards';
 import type { ProcessingService } from '../processing/processing.service';
 import { EXPORT_CONTENT_TYPES } from '../transcripts/transcript.format';
 import { scenesQuery, type ScenesService } from '../scenes/scenes.service';
+import { setStatusBody, type HighlightsService } from '../highlights/highlights.service';
+import { z } from 'zod';
 import { exportQuery, transcriptQuery, type TranscriptsService } from '../transcripts/transcripts.service';
 import type { VideosController } from './videos.controller';
 import { downloadQuery, listVideosQuery, videoParams } from './videos.service';
@@ -16,9 +18,10 @@ export function createVideosRouter(deps: {
   processing: ProcessingService;
   transcripts: TranscriptsService;
   scenes: ScenesService;
+  highlights: HighlightsService;
   guard: (minimumRole: WorkspaceRole) => RequestHandler;
 }): Router {
-  const { controller: c, guard, processing, transcripts, scenes } = deps;
+  const { controller: c, guard, processing, transcripts, scenes, highlights } = deps;
   const router = Router({ mergeParams: true });
 
   router.get('/', validate({ params: workspaceOnlyParams, query: listVideosQuery }), guard('VIEWER'), c.list);
@@ -48,6 +51,21 @@ export function createVideosRouter(deps: {
     const { offset, limit } = req.validated.query as { offset: number; limit: number };
     res.json({ data: await scenes.list(requireWorkspace(req), videoId, offset, limit) });
   });
+  // Ranked highlight candidates with their explainable scores, and the one action on them: select or dismiss.
+  router.get('/:videoId/highlights', validate({ params: videoParams }), guard('VIEWER'), async (req, res) => {
+    const { videoId } = req.validated.params as { videoId: string };
+    res.json({ data: await highlights.list(requireWorkspace(req), videoId) });
+  });
+  router.patch(
+    '/:videoId/highlights/:highlightId',
+    validate({ params: videoParams.extend({ highlightId: z.uuid() }), body: setStatusBody }),
+    guard('EDITOR'),
+    async (req, res) => {
+      const { videoId, highlightId } = req.validated.params as { videoId: string; highlightId: string };
+      const { status } = req.validated.body as z.infer<typeof setStatusBody>;
+      res.json({ data: await highlights.setStatus(requireWorkspace(req), videoId, highlightId, status) });
+    },
+  );
   // Transcript: paged for the viewer, and exports for people who want the text or subtitles.
   router.get('/:videoId/transcript', validate({ params: videoParams, query: transcriptQuery }), guard('VIEWER'), async (req, res) => {
     const { videoId } = req.validated.params as { videoId: string };

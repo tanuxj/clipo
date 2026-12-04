@@ -6,6 +6,8 @@ export interface StageFlags {
   scenes: boolean;
   /** Needs scenes: it looks at the frames scene detection selected. */
   visualAnalysis: boolean;
+  /** Needs transcription: the model works from what was said. Uses the visual analysis too when it ran. */
+  highlights: boolean;
 }
 
 /** The pipeline for a configuration, in order. */
@@ -16,11 +18,12 @@ export function activeStages(flags: StageFlags): PipelineStage[] {
     ...(flags.transcription ? (['transcription'] as const) : []),
     ...(flags.scenes ? (['scenes'] as const) : []),
     ...(flags.scenes && flags.visualAnalysis ? (['visual-analysis'] as const) : []),
+    ...(flags.transcription && flags.highlights ? (['highlights'] as const) : []),
   ];
 }
 
 /** Relative cost of each stage; the progress bar is normalised over the stages that actually run. */
-const RAW_WEIGHTS: Record<PipelineStage, number> = { metadata: 5, audio: 15, transcription: 40, scenes: 30, 'visual-analysis': 10 };
+const RAW_WEIGHTS: Record<PipelineStage, number> = { metadata: 5, audio: 15, transcription: 40, scenes: 30, 'visual-analysis': 10, highlights: 15 };
 
 export function stageWeights(flags: StageFlags): Partial<Record<PipelineStage, number>> {
   const stages = activeStages(flags);

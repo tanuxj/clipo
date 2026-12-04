@@ -86,8 +86,8 @@ describe('retryDelayMs', () => {
 });
 
 describe('stages and progress', () => {
-  const off = { transcription: false, scenes: false, visualAnalysis: false };
-  const all = { transcription: true, scenes: true, visualAnalysis: true };
+  const off = { transcription: false, scenes: false, visualAnalysis: false, highlights: false };
+  const all = { transcription: true, scenes: true, visualAnalysis: true, highlights: false };
 
   it('builds the pipeline from configuration, in order', () => {
     expect(activeStages(off)).toEqual(['metadata', 'audio']);
@@ -97,8 +97,19 @@ describe('stages and progress', () => {
   });
 
   it('never includes visual analysis without scenes (it analyses the frames scenes selects)', () => {
-    expect(activeStages({ ...off, visualAnalysis: true })).toEqual(['metadata', 'audio']);
-    expect(activeStages({ transcription: true, scenes: false, visualAnalysis: true })).toEqual(['metadata', 'audio', 'transcription']);
+    expect(activeStages({ ...off, visualAnalysis: true, highlights: false })).toEqual(['metadata', 'audio']);
+    expect(activeStages({ transcription: true, scenes: false, visualAnalysis: true, highlights: false })).toEqual(['metadata', 'audio', 'transcription']);
+  });
+
+  it('adds highlights last, and only when transcription is on', () => {
+    const full = { transcription: true, scenes: true, visualAnalysis: true, highlights: true };
+    expect(activeStages(full)).toEqual(['metadata', 'audio', 'transcription', 'scenes', 'visual-analysis', 'highlights']);
+    expect(activeStages({ transcription: true, scenes: false, visualAnalysis: false, highlights: true })).toEqual(['metadata', 'audio', 'transcription', 'highlights']);
+    expect(activeStages({ ...off, highlights: true })).toEqual(['metadata', 'audio']);
+    expect(nextStage(full, 'visual-analysis')).toBe('highlights');
+    expect(nextStage(full, 'highlights')).toBeNull();
+    const sum = Object.values(stageWeights(full)).reduce((n, w) => n + (w ?? 0), 0);
+    expect(sum).toBeCloseTo(100, 6);
   });
 
   it('walks from one stage to the next and ends after the last', () => {
@@ -113,7 +124,7 @@ describe('stages and progress', () => {
   });
 
   it('weights always add up to 100 for the stages that run', () => {
-    for (const flags of [off, all, { ...off, scenes: true }, { ...off, transcription: true }, { transcription: true, scenes: true, visualAnalysis: false }]) {
+    for (const flags of [off, all, { ...off, scenes: true }, { ...off, transcription: true }, { transcription: true, scenes: true, visualAnalysis: false, highlights: false }]) {
       const sum = Object.values(stageWeights(flags)).reduce((n, w) => n + (w ?? 0), 0);
       expect(sum).toBeCloseTo(100, 6);
     }

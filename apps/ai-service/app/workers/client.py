@@ -86,6 +86,10 @@ class JobApiClient:
         """Stores one frame's validated analysis (or its failure) now, so a retry does not pay a model twice for it."""
         return await self._post(f"/jobs/{job_id}/frames/{frame_id}/analysis", {"workerId": worker_id, "attempt": attempt, **body})
 
+    async def submit_window(self, job_id: str, worker_id: str, attempt: int, index: int, body: dict) -> dict:
+        """Stores one transcript window's proposals now, so a retry does not pay a language model twice for it."""
+        return await self._post(f"/jobs/{job_id}/windows/{index}", {"workerId": worker_id, "attempt": attempt, **body})
+
     async def submit_chunk(self, job_id: str, worker_id: str, attempt: int, index: int, body: dict) -> dict:
         """Stores one transcribed chunk now, so a retry of the job does not pay for it again."""
         return await self._post(f"/jobs/{job_id}/chunks/{index}", {"workerId": worker_id, "attempt": attempt, **body})

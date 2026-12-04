@@ -139,7 +139,7 @@ export const PROCESSING_STATUSES = ['NOT_STARTED', 'QUEUED', 'PROCESSING', 'READ
 export type ProcessingStatus = (typeof PROCESSING_STATUSES)[number];
 
 /** Stages implemented so far, in order. Later phases append (transcription, scenes, ...). */
-export const PIPELINE_STAGES = ['metadata', 'audio', 'transcription', 'scenes', 'visual-analysis'] as const;
+export const PIPELINE_STAGES = ['metadata', 'audio', 'transcription', 'scenes', 'visual-analysis', 'highlights'] as const;
 export type PipelineStage = (typeof PIPELINE_STAGES)[number];
 
 export interface ProcessingErrorDto {
@@ -314,6 +314,74 @@ export interface ScenesDto {
   nextOffset: number | null;
 }
 
+// ---- Highlights (spec section 7, stages 7-9) ------------------------------------
+export const HIGHLIGHT_CATEGORIES = ['hook', 'educational', 'opinion', 'funny', 'emotional', 'takeaway', 'story', 'other'] as const;
+export type HighlightCategory = (typeof HIGHLIGHT_CATEGORIES)[number];
+
+export const HIGHLIGHT_DIMENSIONS = [
+  'hook',
+  'emotion',
+  'information',
+  'context',
+  'storytelling',
+  'clarity',
+  'visual',
+  'payoff',
+] as const;
+export type HighlightDimension = (typeof HIGHLIGHT_DIMENSIONS)[number];
+
+export const HIGHLIGHT_STATUSES = ['SUGGESTED', 'SELECTED', 'DISMISSED'] as const;
+export type HighlightStatus = (typeof HIGHLIGHT_STATUSES)[number];
+
+export interface HighlightDimensionScoreDto {
+  dimension: HighlightDimension;
+  /** 0-10 as judged for this dimension; null when it could not be judged (visual engagement without visual data). */
+  score: number | null;
+  /** Weight this dimension carries in the total (percent). */
+  weight: number;
+  reason: string;
+}
+
+export interface HighlightDto {
+  id: string;
+  rank: number;
+  startSeconds: number;
+  endSeconds: number;
+  durationSeconds: number;
+  title: string;
+  hook: string;
+  summary: string;
+  category: HighlightCategory;
+  /** Taken from the transcript by the server, never from the model. */
+  excerpt: string;
+  /** 0-100 prioritisation aid. It is not a prediction of how a clip will perform. */
+  score: number;
+  dimensions: HighlightDimensionScoreDto[];
+  status: HighlightStatus;
+}
+
+export interface HighlightsSummaryDto {
+  candidateCount: number;
+  selectedCount: number;
+  scoringVersion: string;
+  model: string;
+  provider: string;
+  /** Sections of the transcript the model looked at, and how many of them it could not answer for. */
+  sectionCount: number;
+  failedSectionCount: number;
+  proposedCount: number;
+  /** Why proposals were dropped, e.g. { quote_not_found: 2 }. */
+  rejected: Record<string, number>;
+  /** Plain-language explanation shown when fewer than three suitable moments exist. */
+  note: string | null;
+}
+
+export interface HighlightsDto {
+  videoId: string;
+  summary: HighlightsSummaryDto;
+  highlights: HighlightDto[];
+}
+
 export interface VideoProcessingDto {
   videoId: string;
   status: ProcessingStatus;
@@ -328,6 +396,8 @@ export interface VideoProcessingDto {
   transcript: TranscriptSummaryDto | null;
   /** Present once scene detection has finished. */
   scenes: ScenesSummaryDto | null;
+  /** Present once highlight detection has finished. */
+  highlights: HighlightsSummaryDto | null;
   events: ProcessingEventDto[];
 }
 

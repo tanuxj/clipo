@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     vision_model: str = Field(default="", alias="VISION_MODEL")
     vision_timeout_seconds: float = Field(default=120.0, alias="VISION_TIMEOUT_SECONDS", gt=0)
 
+    # ---- highlights (any OpenAI-compatible chat-completions API) ----
+    # The key lives only on the highlights worker. The API never sees it. No default model: names change.
+    llm_api_key: str = Field(default="", alias="LLM_API_KEY")
+    llm_base_url: str = Field(default="https://api.openai.com/v1", alias="LLM_BASE_URL")
+    llm_model: str = Field(default="", alias="LLM_MODEL")
+    llm_timeout_seconds: float = Field(default=180.0, alias="LLM_TIMEOUT_SECONDS", gt=0)
+
 
 @lru_cache
 def get_settings() -> Settings:

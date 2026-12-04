@@ -146,6 +146,18 @@ const schema = z.object({
    */
   VISUAL_ANALYSIS_ENABLED: booleanString.default(false),
   VISUAL_MAX_FRAMES: z.coerce.number().int().min(1).max(60).default(12),
+  /**
+   * Adds the highlight stage: a language model reads the transcript (and the visual analysis, if it ran) and proposes moments; the
+   * server validates and scores them. Needs TRANSCRIPTION_ENABLED and a highlights worker with a model key (worker-only).
+   */
+  HIGHLIGHTS_ENABLED: booleanString.default(false),
+  /** Requested clip length range, seconds. */
+  HIGHLIGHT_MIN_SECONDS: z.coerce.number().min(5).max(300).default(20),
+  HIGHLIGHT_MAX_SECONDS: z.coerce.number().min(10).max(600).default(90),
+  HIGHLIGHT_MAX_CANDIDATES: z.coerce.number().int().min(1).max(50).default(10),
+  /** The transcript goes to the model in windows of about this length, overlapping by HIGHLIGHT_WINDOW_OVERLAP_SECONDS. */
+  HIGHLIGHT_WINDOW_SECONDS: z.coerce.number().min(120).max(3600).default(480),
+  HIGHLIGHT_WINDOW_OVERLAP_SECONDS: z.coerce.number().min(0).max(300).default(90),
 
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15_000),
 
@@ -183,6 +195,15 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
   }
   if (env.VISUAL_ANALYSIS_ENABLED && !env.SCENES_ENABLED) {
     throw new EnvValidationError(['VISUAL_ANALYSIS_ENABLED: needs SCENES_ENABLED=true (it analyses the frames scene detection selects)']);
+  }
+  if (env.HIGHLIGHTS_ENABLED && !env.TRANSCRIPTION_ENABLED) {
+    throw new EnvValidationError(['HIGHLIGHTS_ENABLED: needs TRANSCRIPTION_ENABLED=true (highlights are found in what was said)']);
+  }
+  if (env.HIGHLIGHT_MIN_SECONDS >= env.HIGHLIGHT_MAX_SECONDS) {
+    throw new EnvValidationError(['HIGHLIGHT_MIN_SECONDS: must be below HIGHLIGHT_MAX_SECONDS']);
+  }
+  if (env.HIGHLIGHT_WINDOW_OVERLAP_SECONDS >= env.HIGHLIGHT_WINDOW_SECONDS / 2) {
+    throw new EnvValidationError(['HIGHLIGHT_WINDOW_OVERLAP_SECONDS: must be under half of HIGHLIGHT_WINDOW_SECONDS']);
   }
   if (env.PAYMENTS_MODE === 'fake' && env.NODE_ENV === 'production') {
     throw new EnvValidationError(['PAYMENTS_MODE=fake is not allowed in production']);

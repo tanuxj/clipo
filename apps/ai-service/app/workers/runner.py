@@ -21,6 +21,7 @@ import structlog
 
 from app.core.config import Settings
 from app.media.errors import JobCancelled, JobError, scrub
+from app.llm.provider import LLMProvider
 from app.transcription.provider import TranscriptionProvider
 from app.vision.provider import VisionProvider
 from app.workers.client import ApiUnavailable, JobApiClient, JobNotActive
@@ -46,6 +47,7 @@ async def process_job(
     handler: Optional[Handler] = None,
     transcriber: Optional[TranscriptionProvider] = None,
     vision: Optional[VisionProvider] = None,
+    llm: Optional[LLMProvider] = None,
 ) -> str:
     """Runs one job end to end and returns what happened: skipped, completed, failed or cancelled.
 
@@ -99,6 +101,9 @@ async def process_job(
         async def submit_analysis(frame_id: str, body: dict) -> None:
             await client.submit_analysis(job_id, worker_id, attempt, frame_id, body)
 
+        async def submit_window(index: int, body: dict) -> None:
+            await client.submit_window(job_id, worker_id, attempt, index, body)
+
         ctx = JobContext(
             settings=settings,
             workdir=Path(tmp),
@@ -109,6 +114,8 @@ async def process_job(
             frame_urls=frame_urls,
             vision=vision,
             submit_analysis=submit_analysis,
+            llm=llm,
+            submit_window=submit_window,
         )
         beat = asyncio.ensure_future(heartbeat())
         try:
@@ -196,6 +203,16 @@ async def run_worker(stage: str, settings: Settings) -> None:
             base_url=settings.vision_base_url,
             timeout=settings.vision_timeout_seconds,
         )
+    llm: Optional[LLMProvider] = None
+    if stage == "highlights":
+        from app.llm.openai_compat import OpenAICompatibleLLM
+
+        llm = OpenAICompatibleLLM(
+            settings.llm_api_key,
+            model=settings.llm_model,
+            base_url=settings.llm_base_url,
+            timeout=settings.llm_timeout_seconds,
+        )
     stop = asyncio.Event()
     in_flight: set[asyncio.Task] = set()
 
@@ -229,7 +246,7 @@ async def run_worker(stage: str, settings: Settings) -> None:
             await message.reject(requeue=False)  # poison message: parked in clipo.<stage>.dead for inspection
             return
         try:
-            await process_job(job_id, stage=stage, client=client, settings=settings, worker_id=worker_id, transcriber=transcriber, vision=vision)
+            await process_job(job_id, stage=stage, client=client, settings=settings, worker_id=worker_id, transcriber=transcriber, vision=vision, llm=llm)
         except ApiUnavailable as exc:
             log.error("api unreachable, will redeliver", job_id=job_id, error=str(exc))
             await asyncio.sleep(5)  # avoid a hot redelivery loop while the API is down
@@ -264,6 +281,6 @@ async def run_worker(stage: str, settings: Settings) -> None:
             task.cancel()  # unacknowledged: the broker redelivers it and the API's reconciler recovers the job
     await connection.close()
     await client.aclose()
-    for provider in (transcriber, vision):
+    for provider in (transcriber, vision, llm):
         if provider is not None and hasattr(provider, "aclose"):
             await provider.aclose()

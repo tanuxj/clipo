@@ -33,6 +33,8 @@ def main() -> None:
         raise SystemExit("ELEVENLABS_API_KEY is required for the transcription worker")
     if args.stage == "visual-analysis" and not (settings.vision_api_key and settings.vision_model):
         raise SystemExit("VISION_API_KEY and VISION_MODEL are required for the visual-analysis worker")
+    if args.stage == "highlights" and not (settings.llm_api_key and settings.llm_model):
+        raise SystemExit("LLM_API_KEY and LLM_MODEL are required for the highlights worker")
     asyncio.run(run_worker(args.stage, settings))
 
 

@@ -5,7 +5,7 @@ Full product and engineering spec: [`ai_video_repurposing_saas_complete_spec.md`
 
 ## Status
 
-**Phases 1-7 are done** (foundation, auth and workspaces, projects and uploads, billing, ingestion, transcription, scenes and visual analysis). Highlights and
+**Phases 1-8 are done** (foundation, auth and workspaces, projects and uploads, billing, ingestion, transcription, scenes and visual analysis, highlight detection). Clip rendering and
 everything after it is not built yet; see [`int.md`](./int.md) for what is and isn't done, and [`docs/API.md`](./docs/API.md) for the API.
 
 | Area | State |

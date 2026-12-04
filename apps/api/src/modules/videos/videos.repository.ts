@@ -126,7 +126,7 @@ export class VideosRepository {
   constructor(
     private readonly models: { SourceVideo: typeof SourceVideo; VideoUpload: typeof VideoUpload },
     private readonly sequelize: Sequelize,
-    flags: StageFlags = { transcription: false, scenes: false, visualAnalysis: false },
+    flags: StageFlags = { transcription: false, scenes: false, visualAnalysis: false, highlights: false },
   ) {
     this.VIDEO_SELECT = videoSelect(flags);
   }

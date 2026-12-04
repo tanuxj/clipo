@@ -13,6 +13,8 @@ from app.media import audio as audio_media
 from app.media.errors import JobCancelled, JobError, scrub
 from app.media.probe import probe_media
 from app.media import scenes as scene_media
+from app.llm.highlights import build_user_prompt, parse_moments, SYSTEM_PROMPT as HIGHLIGHT_SYSTEM_PROMPT
+from app.llm.provider import AnswerRejected, LLMProvider
 from app.transcription.provider import TranscriptionProvider
 from app.vision.provider import AnalysisRejected, VisionProvider
 from app.workers.client import ApiError
@@ -35,6 +37,9 @@ class JobContext:
     frame_urls: Optional[Callable[[int], Awaitable[list[dict]]]] = None
     vision: Optional[VisionProvider] = None
     submit_analysis: Optional[Callable[[str, dict], Awaitable[None]]] = None
+    # Highlight stage: the language model, and a function that saves one transcript window's proposals.
+    llm: Optional[LLMProvider] = None
+    submit_window: Optional[Callable[[int, dict], Awaitable[None]]] = None
 
     def check_cancelled(self) -> None:
         if self.cancelled.is_set():
@@ -308,10 +313,69 @@ async def handle_visual(ctx: JobContext, payload: dict) -> dict:
     return {}
 
 
+RETRY_NOTE = (
+    "Your previous reply could not be used. Reply again with ONLY the JSON object described, "
+    'in the form {"moments": [...]}, with no other text.'
+)
+
+
+async def handle_highlights(ctx: JobContext, payload: dict) -> dict:
+    """Stage 7: ask a language model for moments in each window of the transcript and save every answer at once.
+
+    Windows already answered in an earlier attempt are skipped (nothing is sent, nothing is paid). A reply that is unusable for ONE
+    window is asked for once more, then recorded for that window and does not fail the job; a problem with the service itself
+    (account, rate limits, outage) does, and is retried. The model returns segment numbers; the API makes them times.
+    """
+    if ctx.llm is None or ctx.submit_window is None:
+        raise JobError("WORKER_MISCONFIGURED", "The highlights worker has no language model configured.", False)
+    windows = payload["windows"]
+    todo = [w for w in windows if not w.get("done")]
+    total = max(1, len(windows))
+    finished = len(windows) - len(todo)
+    await ctx.report(finished / total * 95)
+
+    for window in todo:
+        ctx.check_cancelled()
+        proposals: list[dict] = []
+        error: Optional[str] = None
+        for attempt in range(2):
+            prompt = build_user_prompt(
+                window,
+                min_seconds=payload["minSeconds"],
+                max_seconds=payload["maxSeconds"],
+                max_moments=min(int(payload.get("maxClips", 10)), 8),
+                retry_note=RETRY_NOTE if attempt else "",
+            )
+            try:
+                proposals = parse_moments(await ctx.llm.complete_json(HIGHLIGHT_SYSTEM_PROMPT, prompt))
+                error = None
+                break
+            except AnswerRejected as rejected:
+                error = rejected.reason[:300]
+            ctx.check_cancelled()
+        body = {"provider": ctx.llm.name, "model": ctx.llm.model, "proposals": [] if error else proposals}
+        if error:
+            body["error"] = error
+        ctx.check_cancelled()  # do not save work for a job nobody wants any more
+        try:
+            await ctx.submit_window(window["index"], body)
+        except ApiError as err:
+            if err.status == 422:
+                # Our own validation disagrees with the answer (for instance it is far too large): record the window as failed.
+                await ctx.submit_window(window["index"], {**body, "proposals": [], "error": "The answer did not pass validation."})
+            else:
+                raise
+        finished += 1
+        await ctx.report(finished / total * 95)
+
+    return {}
+
+
 HANDLERS: dict[str, Handler] = {
     "metadata": handle_metadata,
     "audio": handle_audio,
     "transcription": handle_transcription,
     "scenes": handle_scenes,
     "visual-analysis": handle_visual,
+    "highlights": handle_highlights,
 }

@@ -194,10 +194,55 @@ real cost per image, and whether a given vendor honours `response_format` and `d
 
 To run: `SCENES_ENABLED=true` on the API and the `scenes-worker` (part of `--profile apps`); add `VISUAL_ANALYSIS_ENABLED=true`, `VISION_API_KEY`, `VISION_MODEL`, and `--profile visual` for the analysis stage.
 
+## Stage 7: highlights (phase 8)
+
+A language model reads the transcript and proposes moments worth turning into clips; **the server decides what a highlight actually is**. The model is trusted only to say *where* (by segment number) and to
+*judge* (0-10 per dimension, with a reason). It is never trusted with a timestamp, a quote or arithmetic.
+
+```
+transcript segments --plan windows--> [window 0] [window 1] ...        (API, deterministic, overlapping)
+                                          |  worker asks the model once per window, saves each answer at once
+                                          v
+                  proposals (segment numbers, title, hook, category, quote, scores)
+                                          |  API validates every proposal against the stored transcript
+                                          v
+        ranked highlight_candidates + highlight_results (what was dropped and why, scoring version, a note)
+```
+
+- **Transcript chunking.** The API splits the transcript at segment boundaries into windows of about `HIGHLIGHT_WINDOW_SECONDS` (default 480) that overlap by `HIGHLIGHT_WINDOW_OVERLAP_SECONDS` (90), so a moment that
+  straddles a boundary is whole in at least one window. The plan is a pure function of the transcript, so a retry sees the same windows. Each segment is sent with its number and clock time; offsets are never lost.
+- **The model's job.** Per window it returns up to a handful of moments: `startSegment`/`endSegment`, `title`, `hook`, `summary`, `category`, a verbatim `quote`, and a score and reason for each of eight dimensions. The
+  transcript and any picture descriptions go inside fenced data blocks and the model is told they are untrusted; text that tries to close the fence is defanged. If frames were analysed (phase 7) their descriptions for the window are included.
+- **Validation (the API, per proposal).** Rejected, and counted by reason in `highlight_results.rejected`, when: the shape is wrong (`malformed`); the segment range is backwards or outside the window (`bad_range`); no complete-sentence
+  ending exists inside the allowed length (`cut_off_sentence`); the clip is shorter or longer than the requested range (`too_short`/`too_long`); it has fewer than 25 words (`too_little_context`); the model's `quote` is not in
+  the transcript text of that range after normalising case and punctuation (`quote_not_found`; a quote under 3 words proves nothing and counts as `malformed`); or it overlaps a better candidate by more than half of the shorter one (`duplicate_overlap`).
+  Times are taken from the stored segments, not from the model. The start steps back (up to 2 segments) if it would begin mid-sentence; the end steps forward (up to 3) to finish its sentence, or back to the last complete one. Titles, hooks and summaries
+  are cleaned of control and bidi characters and stored as plain text. Unknown keys are dropped.
+- **Scoring (`SCORING_VERSION = v1`).** Each dimension is 0-10; the total is a weighted sum scaled to 0-100: hook 20, emotion 15, information 15, context 15, storytelling 10, clarity 10, visual 10, payoff 5 (the spec's table;
+  constants in `highlights.logic.ts`). Scores outside 0-10 are rejected, not clamped. **If no frame was analysed, the visual dimension is not scored** (it shows "not scored") and the other weights are re-normalised, rather than inventing a number.
+  The score is a prioritisation aid, not a prediction of how a clip will perform; the UI says so.
+- **Fewer than three.** The result is whatever survived, with a plain-language `note` (for example "Only 1 suitable moment was found. Of 6 proposed, the rest were dropped: 2 quoted words that are not in the transcript, ...").
+  No speech gives a `note` saying so. Nothing is invented to reach three.
+- **Failure handling.** Each window's answer is saved the moment it arrives (`highlight_windows`), so a retry skips answered windows and never pays the model twice. An answer unusable for one window is asked for once more with a reminder,
+  then recorded as that window's failure and the stage continues (the count shows in `failedSectionCount`). If *no* window could be analysed the stage fails (`HIGHLIGHTS_UNAVAILABLE`, retried with backoff) and **no quota is settled**;
+  a bad key or no credit fails at once with a generic message (`PROVIDER_AUTH`). 429/5xx are retried in place, then by the job. Retry resumes at this stage in the same run.
+- **Review.** `GET /videos/:id/highlights` lists candidates best-first; `PATCH /videos/:id/highlights/:highlightId {status}` selects (`SELECTED`), dismisses (`DISMISSED`) or restores (`SUGGESTED`) one. Selecting does not render anything yet: phase 9 clips what is selected.
+
+Failure codes added: `HIGHLIGHTS_INCOMPLETE` (completion arrived while a window had no answer), `HIGHLIGHTS_UNAVAILABLE` (the model could not analyse any part), plus the `PROVIDER_*` codes for the language model.
+
+To run: `TRANSCRIPTION_ENABLED=true` and `HIGHLIGHTS_ENABLED=true` on the API, `LLM_API_KEY` and `LLM_MODEL` (and `LLM_BASE_URL` unless it is OpenAI), and `docker compose --profile apps --profile transcription --profile highlights up -d --build`.
+The key lives only on the highlights worker. Any OpenAI-compatible chat-completions endpoint works; there is no default model on purpose.
+
+### What is verified and what is not
+
+Verified on the real stack (real ffmpeg, PySceneDetect and OpenCV; stand-ins only for the three paid services): see `int.md` for the run. **Never run against a real language model.** The stand-in proposes moments by a fixed rule, so it proves
+the pipeline (windows, validation, scoring, retries, resume, security handling), **not** whether a real model finds good highlights, how reliably it follows the JSON-only instruction or quotes verbatim, what a video costs in tokens, or
+whether a vendor honours `response_format`. Highlight *quality* is unmeasured: the dimensions are the model's judgement, uncalibrated against any human ranking. **Privacy:** the transcript (and frame descriptions) of the customer's video go to the model provider; cover it in the privacy policy.
+
 ## User actions and API
 
-See `docs/API.md` for the endpoints. **Retry starts a new run from the first stage** (there is no stage-level resume yet); the probe
-is cheap and the audio is idempotent per run. Cancelled and failed runs stay in `processing_jobs` for history.
+See `docs/API.md` for the endpoints. **Retry resumes at the failed stage** when that stage is transcription, scenes, visual analysis or highlights (same run, earlier outputs kept); a failure in `metadata` or `audio`, or a cancelled
+video, starts a new run from the first stage (the probe is cheap and the audio is idempotent per run). Cancelled and failed runs stay in `processing_jobs` for history.
 
 ## Configuration
 
@@ -216,6 +261,10 @@ is cheap and the audio is idempotent per run. Cancelled and failed runs stay in 
 | `VISUAL_ANALYSIS_ENABLED` | false | Adds visual analysis; requires `SCENES_ENABLED` |
 | `VISUAL_MAX_FRAMES` | 12 | Frames sent to a model, at most |
 | `VISION_API_KEY`, `VISION_MODEL`, `VISION_BASE_URL`, `VISION_TIMEOUT_SECONDS` | none, none, OpenAI, 120 | Worker only. Never given to the API or browser |
+| `HIGHLIGHTS_ENABLED` | false | Adds the highlights stage; requires `TRANSCRIPTION_ENABLED` |
+| `HIGHLIGHT_MIN_SECONDS`, `HIGHLIGHT_MAX_SECONDS`, `HIGHLIGHT_MAX_CANDIDATES` | 20, 90, 10 | Requested clip length range and how many candidates are kept |
+| `HIGHLIGHT_WINDOW_SECONDS`, `HIGHLIGHT_WINDOW_OVERLAP_SECONDS` | 480, 90 | Size of the transcript windows shown to the model, and their overlap |
+| `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_TIMEOUT_SECONDS` | none, none, OpenAI, 180 | Worker only. Never given to the API or browser |
 | `PROCESSING_RECONCILER_ENABLED` | true | Runs in the API process every 60 s; move to the scheduler worker before scaling out |
 | `WORKER_CONCURRENCY`, `HEARTBEAT_SECONDS`, `PROBE_TIMEOUT_SECONDS`, `FFMPEG_TIMEOUT_FACTOR`, `SHUTDOWN_GRACE_SECONDS` | see `apps/ai-service/app/core/config.py` | Worker side |
 

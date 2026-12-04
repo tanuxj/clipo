@@ -6,6 +6,7 @@ import { ProgressBar } from '@/components/ui/progress-bar';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ApiError } from '@/lib/api-client';
 import { formatBytes, formatDateTime, formatDuration } from '@/lib/format';
+import { HighlightsView } from './highlights-view';
 import { ScenesView } from './scenes-view';
 import { TranscriptView } from './transcript-view';
 import { isActive, useCancelProcessing, useProcessing, useRetryProcessing } from './use-videos';
@@ -16,6 +17,7 @@ const STAGE_LABEL: Record<PipelineStage, string> = {
   transcription: 'Transcribe speech',
   scenes: 'Find scenes',
   'visual-analysis': 'Analyse frames',
+  highlights: 'Find highlights',
 };
 
 /** Compact status for a table row: badge, live progress, and the one-line reason when something failed. */
@@ -171,6 +173,11 @@ export function ProcessingPanel({ video, canEdit, onSeek }: { video: SourceVideo
         )}
       </section>
 
+      {data.highlights && (
+        <div className="md:col-span-2">
+          <HighlightsView videoId={video.id} summary={data.highlights} onSeek={onSeek} />
+        </div>
+      )}
       {data.transcript && (
         <div className="md:col-span-2">
           <TranscriptView videoId={video.id} summary={data.transcript} onSeek={onSeek} />

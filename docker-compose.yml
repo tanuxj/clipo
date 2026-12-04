@@ -111,6 +111,13 @@ services:
       SCENES_FRAME_MAX_WIDTH: ${SCENES_FRAME_MAX_WIDTH:-1280}
       VISUAL_ANALYSIS_ENABLED: ${VISUAL_ANALYSIS_ENABLED:-false}
       VISUAL_MAX_FRAMES: ${VISUAL_MAX_FRAMES:-12}
+      # Highlight detection (needs TRANSCRIPTION_ENABLED and the highlights-worker with an LLM key).
+      HIGHLIGHTS_ENABLED: ${HIGHLIGHTS_ENABLED:-false}
+      HIGHLIGHT_MIN_SECONDS: ${HIGHLIGHT_MIN_SECONDS:-20}
+      HIGHLIGHT_MAX_SECONDS: ${HIGHLIGHT_MAX_SECONDS:-90}
+      HIGHLIGHT_MAX_CANDIDATES: ${HIGHLIGHT_MAX_CANDIDATES:-10}
+      HIGHLIGHT_WINDOW_SECONDS: ${HIGHLIGHT_WINDOW_SECONDS:-480}
+      HIGHLIGHT_WINDOW_OVERLAP_SECONDS: ${HIGHLIGHT_WINDOW_OVERLAP_SECONDS:-90}
       # Storage: defaults target the local s3 container. For real R2 set all R2_* in .env and
       # override COMPOSE_R2_ENDPOINT to your https endpoint.
       R2_ENDPOINT: ${COMPOSE_R2_ENDPOINT:-http://s3:9000}
@@ -236,6 +243,21 @@ services:
       VISION_API_KEY: ${VISION_API_KEY:?set VISION_API_KEY in .env to run the visual worker}
       VISION_MODEL: ${VISION_MODEL:?set VISION_MODEL in .env to run the visual worker}
       VISION_BASE_URL: ${VISION_BASE_URL:-https://api.openai.com/v1}
+    healthcheck: *worker_health
+
+  # Highlight detection. Opt-in: `docker compose --profile apps --profile highlights up -d`, with LLM_API_KEY and LLM_MODEL set,
+  # TRANSCRIPTION_ENABLED=true and HIGHLIGHTS_ENABLED=true on the API. The key lives only on this worker.
+  # Any OpenAI-compatible chat-completions endpoint works (set LLM_BASE_URL for anything other than OpenAI).
+  highlights-worker:
+    <<: *worker
+    profiles: [highlights]
+    command: ["python", "-m", "app.workers.main", "--stage", "highlights"]
+    environment:
+      <<: *worker_env
+      WORKER_CONCURRENCY: ${HIGHLIGHTS_WORKER_CONCURRENCY:-2}
+      LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env to run the highlights worker}
+      LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env to run the highlights worker}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
     healthcheck: *worker_health
 
   # Speech-to-text (ElevenLabs Scribe). Opt-in: `docker compose --profile apps --profile transcription up -d`, with
