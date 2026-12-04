@@ -28,7 +28,7 @@ RETRY_STATUSES = {502, 503, 504}
 
 
 class JobApiClient:
-    def __init__(self, base_url: str, token: str, *, transport: Optional[httpx.AsyncBaseTransport] = None, retries: int = 3):
+    def __init__(self, base_url: str, token: str, *, transport: Optional[httpx.AsyncBaseTransport] = None, retries: int = 3, prefix: str = "jobs"):
         if not token:
             raise ValueError("INTERNAL_API_TOKEN is not set; the worker cannot authenticate to the API")
         self._http = httpx.AsyncClient(
@@ -38,6 +38,8 @@ class JobApiClient:
             transport=transport,
         )
         self._retries = retries
+        # Pipeline stages talk to /jobs; the render stage talks to /renders (same shape, a separate surface).
+        self._prefix = prefix
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -67,38 +69,38 @@ class JobApiClient:
         raise ApiUnavailable(str(last))
 
     async def start(self, job_id: str, worker_id: str) -> dict:
-        return await self._post(f"/jobs/{job_id}/start", {"workerId": worker_id})
+        return await self._post(f"/{self._prefix}/{job_id}/start", {"workerId": worker_id})
 
     async def progress(self, job_id: str, worker_id: str, attempt: int, percent: float) -> bool:
         """Heartbeat. Returns False when the worker must stop."""
         data = await self._post(
-            f"/jobs/{job_id}/progress",
+            f"/{self._prefix}/{job_id}/progress",
             {"workerId": worker_id, "attempt": attempt, "progress": max(0.0, min(100.0, percent))},
         )
         return bool(data.get("continue"))
 
     async def frame_urls(self, job_id: str, worker_id: str, attempt: int, count: int) -> list[dict]:
         """Signed upload URLs for frames 0..count-1, asked for once the worker knows how many frames it kept."""
-        data = await self._post(f"/jobs/{job_id}/frame-urls", {"workerId": worker_id, "attempt": attempt, "count": count})
+        data = await self._post(f"/{self._prefix}/{job_id}/frame-urls", {"workerId": worker_id, "attempt": attempt, "count": count})
         return data["urls"]
 
     async def submit_analysis(self, job_id: str, worker_id: str, attempt: int, frame_id: str, body: dict) -> dict:
         """Stores one frame's validated analysis (or its failure) now, so a retry does not pay a model twice for it."""
-        return await self._post(f"/jobs/{job_id}/frames/{frame_id}/analysis", {"workerId": worker_id, "attempt": attempt, **body})
+        return await self._post(f"/{self._prefix}/{job_id}/frames/{frame_id}/analysis", {"workerId": worker_id, "attempt": attempt, **body})
 
     async def submit_window(self, job_id: str, worker_id: str, attempt: int, index: int, body: dict) -> dict:
         """Stores one transcript window's proposals now, so a retry does not pay a language model twice for it."""
-        return await self._post(f"/jobs/{job_id}/windows/{index}", {"workerId": worker_id, "attempt": attempt, **body})
+        return await self._post(f"/{self._prefix}/{job_id}/windows/{index}", {"workerId": worker_id, "attempt": attempt, **body})
 
     async def submit_chunk(self, job_id: str, worker_id: str, attempt: int, index: int, body: dict) -> dict:
         """Stores one transcribed chunk now, so a retry of the job does not pay for it again."""
-        return await self._post(f"/jobs/{job_id}/chunks/{index}", {"workerId": worker_id, "attempt": attempt, **body})
+        return await self._post(f"/{self._prefix}/{job_id}/chunks/{index}", {"workerId": worker_id, "attempt": attempt, **body})
 
     async def complete(self, job_id: str, worker_id: str, attempt: int, result: dict) -> dict:
-        return await self._post(f"/jobs/{job_id}/complete", {"workerId": worker_id, "attempt": attempt, "result": result})
+        return await self._post(f"/{self._prefix}/{job_id}/complete", {"workerId": worker_id, "attempt": attempt, "result": result})
 
     async def fail(self, job_id: str, worker_id: str, attempt: int, code: str, message: str, retryable: bool) -> dict:
         return await self._post(
-            f"/jobs/{job_id}/fail",
+            f"/{self._prefix}/{job_id}/fail",
             {"workerId": worker_id, "attempt": attempt, "code": code, "message": message[:2000], "retryable": retryable},
         )

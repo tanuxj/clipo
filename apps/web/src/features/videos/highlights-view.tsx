@@ -8,6 +8,7 @@ import { apiRequest } from '@/lib/api-client';
 import { formatDuration } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useActiveWorkspace } from '@/features/workspaces/use-workspaces';
+import { CreateClipPanel } from '@/features/clips/create-clip-panel';
 
 function useHighlights(videoId: string) {
   const ws = useActiveWorkspace();
@@ -68,8 +69,9 @@ function Summary({ s }: { s: HighlightsSummaryDto }) {
 }
 
 /** One candidate: the score, why it scored that way, and the transcript words it was found in. All model text is shown as plain text. */
-function HighlightCard({ h, canEdit, busy, onSeek, onStatus }: { h: HighlightDto; canEdit: boolean; busy: boolean; onSeek?: (s: number) => void; onStatus: (status: HighlightStatus) => void }) {
+function HighlightCard({ h, videoId, canEdit, busy, onSeek, onStatus }: { h: HighlightDto; videoId: string; canEdit: boolean; busy: boolean; onSeek?: (s: number) => void; onStatus: (status: HighlightStatus) => void }) {
   const [open, setOpen] = useState(false);
+  const [clipping, setClipping] = useState(false);
   return (
     <li
       className={cn('rounded-md border bg-surface p-4', h.status === 'SELECTED' ? 'border-primary' : 'border-line', h.status === 'DISMISSED' && 'opacity-60')}
@@ -124,10 +126,17 @@ function HighlightCard({ h, canEdit, busy, onSeek, onStatus }: { h: HighlightDto
             Restore
           </Button>
         )}
+        {canEdit && h.status !== 'DISMISSED' && (
+          <Button size="sm" variant="outline" onClick={() => setClipping((v) => !v)} aria-expanded={clipping} data-testid="highlight-create-clip">
+            Create clip
+          </Button>
+        )}
         <Button size="sm" variant="link" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="highlight-why">
           {open ? 'Hide score details' : 'Why this score?'}
         </Button>
       </div>
+
+      {clipping && <CreateClipPanel videoId={videoId} highlightId={h.id} onClose={() => setClipping(false)} />}
 
       {open && (
         <dl className="mt-3 grid gap-x-4 gap-y-2 text-xs sm:grid-cols-2" data-testid="highlight-dimensions">
@@ -181,7 +190,7 @@ export function HighlightsView({ videoId, summary, onSeek }: { videoId: string; 
       {items.length > 0 && (
         <ol className="space-y-3" data-testid="highlight-list">
           {items.map((h) => (
-            <HighlightCard key={h.id} h={h} canEdit={canEdit} busy={set.isPending} onSeek={onSeek} onStatus={(status) => set.mutate({ id: h.id, status })} />
+            <HighlightCard key={h.id} h={h} videoId={videoId} canEdit={canEdit} busy={set.isPending} onSeek={onSeek} onStatus={(status) => set.mutate({ id: h.id, status })} />
           ))}
         </ol>
       )}

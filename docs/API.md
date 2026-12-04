@@ -94,6 +94,25 @@ role are always loaded server-side for the authenticated user.
 
 Processing DTOs also carry `scenes` and `highlights` (summaries) once those stages have run. Video objects also carry `processingStatus`, `processingProgress`, `processingError` and `durationSeconds`.
 
+### Clips (`/workspaces/:workspaceId/clips`)
+
+| Endpoint | Role | Notes |
+| --- | --- | --- |
+| `POST /clips` | EDITOR | `{ videoId, highlightId \| (startSeconds, endSeconds), title?, aspect = '9:16', fit = 'fill', centerX = null, captions = {enabled, preset, position}, render = true }` -> `201` the clip. The video must be READY; length 3-180 s; `422 INVALID_RANGE`, `404` for a video/highlight of another workspace, `429` beyond the per-workspace render cap, `503 RENDERING_DISABLED` when `render` is requested and the server has rendering off. Captions are built from the transcript. |
+| `GET /clips?videoId&projectId&page&pageSize` | VIEWER | `Page<ClipDto>`, newest first. |
+| `GET /clips/:clipId` | VIEWER | `ClipDto`: range, shape, framing, caption settings and `cues`, `status`, `progress`, `warnings` (`no_face_data`, `faces_spread`, `no_captions_available`), `error`, and `output` (size, width, height, duration) when a verified file exists - even while a newer render runs or after it failed. |
+| `PATCH /clips/:clipId` | EDITOR | Any of `title`, `aspect`, `fit`, `centerX`, `captions`, `cues[{start,end,text}]`. Applies to the next render; the current file is untouched. `422 INVALID_CAPTIONS` for overlapping/out-of-range lines. The range is not editable yet. |
+| `POST /clips/:clipId/render` | EDITOR | Queues a render (also a re-render). `409` if one is already running. |
+| `POST /clips/:clipId/cancel` | EDITOR | Cancels a queued/running render; a clip with a verified output returns to COMPLETED with it. |
+| `DELETE /clips/:clipId` | EDITOR | Removes the files, then the row. `204`. |
+| `GET /clips/:clipId/download-url?inline` | VIEWER | Short-lived signed URL; `409 CLIP_NOT_READY` until a render has been verified. |
+| `GET /clips/:clipId/captions/export?format=srt\|vtt` | VIEWER | The caption lines as a file; `404 NO_CAPTIONS` when there are none. |
+
+### Render protocol (`/internal/v1/renders`, not under `/api`, bearer `INTERNAL_API_TOKEN`)
+
+Same shape as the job protocol with the clip id as the job id: `POST /:id/start {workerId}` -> `{action:'run', input:{inputUrl, uploadUrl, startSeconds, durationSeconds, width, height, mode, centerX, subtitles}}` or `{action:'skip', reason}`;
+`POST /:id/progress`; `POST /:id/complete {workerId, attempt, result:{sizeBytes, width, height, durationSeconds}}` (the API verifies the stored object before accepting); `POST /:id/fail {workerId, attempt, code, message, retryable}`. `409 JOB_NOT_ACTIVE` when the worker no longer owns the render.
+
 ### Uploads (`/workspaces/:workspaceId/uploads`) - all require EDITOR
 
 See `docs/STORAGE.md` for the full flow.

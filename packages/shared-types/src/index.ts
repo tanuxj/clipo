@@ -564,6 +564,64 @@ export const ASPECT_RATIOS = {
 } as const;
 export type AspectRatio = keyof typeof ASPECT_RATIOS;
 
+// ---- Clips (phase 9) --------------------------------------------------------
+export const CAPTION_PRESETS = ['minimal', 'bold', 'podcast', 'highlighted', 'karaoke', 'clean'] as const;
+export type CaptionPreset = (typeof CAPTION_PRESETS)[number];
+export const CLIP_STATUSES = ['DRAFT', 'QUEUED', 'PROCESSING', 'RETRYING', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
+export type ClipStatus = (typeof CLIP_STATUSES)[number];
+export const CLIP_FIT_MODES = ['fill', 'blur'] as const;
+export type ClipFit = (typeof CLIP_FIT_MODES)[number];
+export const CAPTION_POSITIONS = ['bottom', 'middle', 'top'] as const;
+export type CaptionPosition = (typeof CAPTION_POSITIONS)[number];
+
+export interface CaptionWordDto {
+  /** Word text. */
+  w: string;
+  /** Start and end, in seconds from the start of the clip. */
+  s: number;
+  e: number;
+}
+export interface CaptionCueDto {
+  start: number;
+  end: number;
+  text: string;
+  words: CaptionWordDto[];
+}
+export interface CaptionSettingsDto {
+  enabled: boolean;
+  preset: CaptionPreset;
+  position: CaptionPosition;
+}
+export interface ClipOutputDto {
+  sizeBytes: number;
+  width: number;
+  height: number;
+  durationSeconds: number;
+}
+export interface ClipDto {
+  id: string;
+  videoId: string;
+  highlightId: string | null;
+  title: string;
+  startSeconds: number;
+  endSeconds: number;
+  durationSeconds: number;
+  aspect: AspectRatio;
+  fit: ClipFit;
+  /** Horizontal centre of the crop window, 0..1, or null for automatic. */
+  centerX: number | null;
+  captions: CaptionSettingsDto;
+  cues: CaptionCueDto[];
+  status: ClipStatus;
+  progress: number;
+  /** What the automatic framing did, e.g. no_face_data, faces_spread. Empty when nothing needs attention. */
+  warnings: string[];
+  error: { code: string; message: string } | null;
+  output: ClipOutputDto | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // ---- API envelope -----------------------------------------------------------
 export interface ApiErrorBody {
   error: {

@@ -180,7 +180,7 @@ async def run_worker(stage: str, settings: Settings) -> None:
 
     if stage not in HANDLERS:
         raise SystemExit(f"unknown stage {stage!r}; expected one of {sorted(HANDLERS)}")
-    client = JobApiClient(settings.internal_api_url, settings.internal_api_token)
+    client = JobApiClient(settings.internal_api_url, settings.internal_api_token, prefix="renders" if stage == "rendering" else "jobs")
     worker_id = make_worker_id(stage)
     health = HealthFile(settings.health_file)
     transcriber: Optional[TranscriptionProvider] = None

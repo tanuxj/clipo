@@ -66,6 +66,19 @@ export function audioChunkKey(
   return `${projectPrefix(workspaceId, projectId)}audio/${videoId}/run-${run}/chunk-${String(index).padStart(4, '0')}.flac`;
 }
 
+/** Prefix of every rendered clip of a video; removed with the video. */
+export function clipsPrefix(workspaceId: string, projectId: string, videoId: string): string {
+  assertUuid('videoId', videoId);
+  return `${projectPrefix(workspaceId, projectId)}clips/${videoId}/`;
+}
+
+/** One render of one clip. The run number means a new render never overwrites a verified output. */
+export function clipKey(workspaceId: string, projectId: string, videoId: string, clipId: string, run: number): string {
+  assertUuid('clipId', clipId);
+  if (!Number.isInteger(run) || run < 1) throw new Error('Invalid run');
+  return `${clipsPrefix(workspaceId, projectId, videoId)}${clipId}/render-${run}.mp4`;
+}
+
 /** Cleans a user-supplied file name for display: drops any path, control chars and excess length. */
 export function sanitizeFileName(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? '';

@@ -12,6 +12,7 @@ from app.core.config import Settings
 from app.media import audio as audio_media
 from app.media.errors import JobCancelled, JobError, scrub
 from app.media.probe import probe_media
+from app.media import render as render_media
 from app.media import scenes as scene_media
 from app.llm.highlights import build_user_prompt, parse_moments, SYSTEM_PROMPT as HIGHLIGHT_SYSTEM_PROMPT
 from app.llm.provider import AnswerRejected, LLMProvider
@@ -61,7 +62,7 @@ async def handle_metadata(ctx: JobContext, payload: dict) -> dict:
     return result
 
 
-async def upload_file(url: str, path: Path, content_type: str, attempts: int = 3) -> int:
+async def upload_file(url: str, path: Path, content_type: str, attempts: int = 3, what: str = "the extracted audio") -> int:
     """PUTs a finished chunk. Chunks are bounded by AUDIO_CHUNK_SECONDS, so holding one in memory is fine
     and gives S3 the Content-Length it requires (a streamed body would be sent chunked and refused)."""
     body = path.read_bytes()
@@ -78,7 +79,7 @@ async def upload_file(url: str, path: Path, content_type: str, attempts: int = 3
             except httpx.HTTPError as exc:
                 last = type(exc).__name__
             await asyncio.sleep(min(0.5 * 2**attempt, 4.0))
-    raise JobError("UPLOAD_FAILED", f"Saving the extracted audio failed ({scrub(last, 80)}). Retrying.", True)
+    raise JobError("UPLOAD_FAILED", f"Saving {what} failed ({scrub(last, 80)}). Retrying.", True)
 
 
 async def handle_audio(ctx: JobContext, payload: dict) -> dict:
@@ -371,6 +372,47 @@ async def handle_highlights(ctx: JobContext, payload: dict) -> dict:
     return {}
 
 
+async def handle_render(ctx: JobContext, payload: dict) -> dict:
+    """Stages 10-12: cut, reframe, caption and encode one clip; read it back; upload it. The API verifies it again."""
+    width, height = int(payload["width"]), int(payload["height"])
+    duration = float(payload["durationSeconds"])
+    mode = str(payload.get("mode", "fill"))
+    center_x = min(1.0, max(0.0, float(payload.get("centerX", 0.5))))
+    if mode not in render_media.MODES or not (16 <= width <= 4096 and 16 <= height <= 4096) or not (0.1 <= duration <= 600):
+        raise JobError("BAD_RENDER_REQUEST", "The render request was not valid.", False)
+
+    async def on_progress(fraction: float) -> None:
+        await ctx.report(fraction * 90)  # the last 10% is checking and uploading
+
+    out = await render_media.render_clip(
+        ffmpeg=ctx.settings.ffmpeg_path,
+        source=payload["inputUrl"],
+        workdir=ctx.workdir,
+        out_name="clip.mp4",
+        start=float(payload["startSeconds"]),
+        duration=duration,
+        width=width,
+        height=height,
+        mode=mode,
+        center_x=center_x,
+        subtitles=payload.get("subtitles") or None,
+        timeout_factor=ctx.settings.render_timeout_factor,
+        on_progress=on_progress,
+        is_cancelled=ctx.cancelled.is_set,
+    )
+    ctx.check_cancelled()
+    result = await render_media.verify_render(
+        ctx.settings.ffprobe_path, out, width=width, height=height, duration=duration, timeout=ctx.settings.probe_timeout_seconds
+    )
+    await ctx.report(93)
+    ctx.check_cancelled()
+    # Clips are capped (a few minutes), so holding the file in memory for the upload is fine and gives S3 its Content-Length.
+    size = await upload_file(payload["uploadUrl"], out, payload.get("uploadContentType", "video/mp4"), what="the rendered clip")
+    if size != result["sizeBytes"]:
+        raise JobError("UPLOAD_FAILED", "The uploaded clip was not the size that was rendered. Retrying.", True)
+    return result
+
+
 HANDLERS: dict[str, Handler] = {
     "metadata": handle_metadata,
     "audio": handle_audio,
@@ -378,4 +420,5 @@ HANDLERS: dict[str, Handler] = {
     "scenes": handle_scenes,
     "visual-analysis": handle_visual,
     "highlights": handle_highlights,
+    "rendering": handle_render,
 }

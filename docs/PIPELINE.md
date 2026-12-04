@@ -239,6 +239,44 @@ Verified on the real stack (real ffmpeg, PySceneDetect and OpenCV; stand-ins onl
 the pipeline (windows, validation, scoring, retries, resume, security handling), **not** whether a real model finds good highlights, how reliably it follows the JSON-only instruction or quotes verbatim, what a video costs in tokens, or
 whether a vendor honours `response_format`. Highlight *quality* is unmeasured: the dimensions are the model's judgement, uncalibrated against any human ranking. **Privacy:** the transcript (and frame descriptions) of the customer's video go to the model provider; cover it in the privacy policy.
 
+## Stages 10-12: clips, captions and rendering (phase 9)
+
+A clip is a person's choice (a time range, a shape, a framing, caption text and style) turned into an MP4. It is **not** a pipeline stage of the source video: it is created on demand from a READY video and rendered
+by its own worker, `rendering`, so rendering one clip never blocks or fails the video.
+
+```
+POST /clips (a highlight, or a range)  -->  clips row (cues from the transcript, framing resolved)  -->  outbox 'rendering'
+        render worker: start (atomic claim) -> ffmpeg (cut, reframe, burn captions, loudness) -> ffprobe the result -> PUT to storage
+        API: complete -> HEAD the object, compare size/shape/length -> only then COMPLETED, pointing at the new key
+```
+
+- **The clip row is the render job.** `clips.status` follows the pipeline's rules (`QUEUED -> PROCESSING -> COMPLETED`, `RETRYING` with backoff, `FAILED`, `CANCELLED`), every worker call is fenced by (workerId, attempt), a stalled worker is retried by a
+  reconciler, and a lost queue message is re-published. The worker protocol is `/internal/v1/renders/:id/start|progress|complete|fail`: the same shape as `/internal/v1/jobs`, so the same runner drives it, but a separate surface that can only touch clips.
+- **Reframing** (pure rules in `clips.logic.ts`): a manual choice always wins. Otherwise the face boxes found in the clip's range (phase 7) are used: if every face seen fits in the crop window, it is centred on their span; if they are
+  too far apart, **nothing is cut off** - the whole picture is shown over a blurred copy of itself and the clip says `faces_spread`; if there is no face data at all the window is centred and the clip says `no_face_data` instead of pretending it looked.
+  Face boxes come from OpenCV's Haar cascade (frontal faces only), so a turned head or a drawn character is not "seen". There is no motion tracking: the crop is one fixed window per clip.
+- **Captions.** Cues are built from the transcript's words (a word belongs to the clip if its midpoint is inside the range), grouped into short lines (7 words, 3.2 s, a long pause or a sentence end). Times are relative to the clip start. Editing text keeps per-word timing when the word
+  count is unchanged and spreads the words evenly when it changes; it never calls the speech provider. Presets: Minimal, Bold, Podcast (boxed), Highlighted word, Karaoke (colour sweep) and Clean. The API writes the ASS script; the worker writes it to a file in its
+  work directory and the filter reads it by a fixed relative name, so **caption text is never on a command line or inside a filter expression**. SRT and VTT are exported from the same cues.
+- **Encoding.** One FFmpeg pass, arguments as a list: input seek, crop/scale (or blur-fit), 30 fps, libass captions, `loudnorm` (-16 LUFS, one pass), `libx264 veryfast crf 21 yuv420p`, AAC 160k stereo 48 kHz, `+faststart`.
+  Output sizes: 9:16 1080x1920, 1:1 1080x1080, 16:9 1920x1080. A clip is 3-180 s (`CLIP_MIN/MAX_SECONDS`).
+- **Nothing is called done until it has been checked twice.** The worker reads the file back with ffprobe (H.264 video, AAC audio, exact picture size, length within 3% / 0.5 s) before uploading. The API then checks the object exists in storage with the size the worker
+  reported and that the shape and length match the clip; any mismatch is a retryable `RENDER_INVALID`.
+- **A new render never destroys a good one.** Each render writes `.../clips/{videoId}/{clipId}/render-{run}.mp4`; `clips.output_key` only moves to the new key after verification, then the old object is removed. A failed or cancelled re-render leaves the previous
+  verified file downloadable (the clip shows FAILED/COMPLETED with its old output). Deleting a clip or its video removes the files first, then the rows.
+- **Limits.** `RENDER_MAX_CONCURRENT_PER_WORKSPACE` (default 3) renders queued or running per workspace (429 beyond that); one render per container by default (`RENDERING_WORKER_CONCURRENCY`). The worker uploads a whole file from memory (clips are capped at 180 s).
+  Rendering is **not metered**: it does not use the plan's processing minutes (decision to revisit with pricing).
+
+Failure codes added: `RENDER_INVALID` (the file was not what was asked for), `CAPTIONS_FAILED`, `BAD_RENDER_REQUEST`, `VERIFY_UNAVAILABLE`, `PREPARE_FAILED`; the worker also reuses `SOURCE_UNAVAILABLE`, `CORRUPT_MEDIA`, `FFMPEG_TIMEOUT`, `UPLOAD_FAILED`.
+
+To run: `RENDERING_ENABLED=true` on the API and `docker compose --profile apps --profile rendering up -d --build`. The worker image carries ffmpeg and the DejaVu fonts used for captions; it holds no API keys.
+
+### What is verified and what is not
+
+Verified on the real stack with real ffmpeg + libass (see `int.md`): rendering, burned captions (pixels checked), all three shapes, blur-fit, manual crop, verification, re-render replacement, cancel, a worker killed mid-render, cleanup. **Not verified:** face-following on a
+video with real faces (the synthetic test video has none, so only the centring and manual paths ran end to end; the face-to-crop arithmetic is unit tested and the crop-follows-centre behaviour is tested with real ffmpeg), caption legibility in non-Latin scripts (DejaVu Sans
+has limited coverage for CJK, Arabic and Indic scripts, so such captions may render as boxes until a wider font is added), render speed and cost on real hardware, and playback on every phone/player.
+
 ## User actions and API
 
 See `docs/API.md` for the endpoints. **Retry resumes at the failed stage** when that stage is transcription, scenes, visual analysis or highlights (same run, earlier outputs kept); a failure in `metadata` or `audio`, or a cancelled
@@ -261,6 +299,10 @@ video, starts a new run from the first stage (the probe is cheap and the audio i
 | `VISUAL_ANALYSIS_ENABLED` | false | Adds visual analysis; requires `SCENES_ENABLED` |
 | `VISUAL_MAX_FRAMES` | 12 | Frames sent to a model, at most |
 | `VISION_API_KEY`, `VISION_MODEL`, `VISION_BASE_URL`, `VISION_TIMEOUT_SECONDS` | none, none, OpenAI, 120 | Worker only. Never given to the API or browser |
+| `RENDERING_ENABLED` | false | Lets people create clips and queues renders for the rendering worker |
+| `CLIP_MIN_SECONDS`, `CLIP_MAX_SECONDS` | 3, 180 | Allowed clip length |
+| `RENDER_MAX_CONCURRENT_PER_WORKSPACE` | 3 | Renders queued or running at once per workspace |
+| `RENDERING_WORKER_CONCURRENCY`, `RENDER_TIMEOUT_FACTOR` | 1, 4 | Worker: renders per container; ffmpeg's deadline is 300 s + this many seconds per second of output |
 | `HIGHLIGHTS_ENABLED` | false | Adds the highlights stage; requires `TRANSCRIPTION_ENABLED` |
 | `HIGHLIGHT_MIN_SECONDS`, `HIGHLIGHT_MAX_SECONDS`, `HIGHLIGHT_MAX_CANDIDATES` | 20, 90, 10 | Requested clip length range and how many candidates are kept |
 | `HIGHLIGHT_WINDOW_SECONDS`, `HIGHLIGHT_WINDOW_OVERLAP_SECONDS` | 480, 90 | Size of the transcript windows shown to the model, and their overlap |

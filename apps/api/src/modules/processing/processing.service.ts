@@ -18,7 +18,7 @@ import { chunkBodySchema, type TranscriptsService } from '../transcripts/transcr
 import { analysisBodySchema, frameUrlsBodySchema, InvalidAnalysisError, type ScenesService } from '../scenes/scenes.service';
 import { InvalidWindowError, windowBodySchema, type HighlightsService } from '../highlights/highlights.service';
 import { InvalidScenesError, scenesResultSchema, validateScenes } from '../scenes/scenes.logic';
-import { audioChunkKey, audioPrefix, framesPrefix } from '../../integrations/storage/storage.keys';
+import { audioChunkKey, audioPrefix, clipsPrefix, framesPrefix } from '../../integrations/storage/storage.keys';
 import { StorageError, type StorageProvider } from '../../integrations/storage/storage.types';
 import type { EntitlementsService } from '../billing/entitlements.service';
 import { USAGE_METRICS, type UsageService } from '../billing/usage.service';
@@ -1156,6 +1156,7 @@ export class ProcessingService {
     try {
       await this.deleteByPrefix(audioPrefix(workspaceId, projectId, videoId));
       await this.deleteByPrefix(framesPrefix(workspaceId, projectId, videoId));
+      await this.deleteByPrefix(clipsPrefix(workspaceId, projectId, videoId));
     } catch (err) {
       throw err instanceof StorageError ? new AppError(503, 'STORAGE_UNAVAILABLE', 'Storage is temporarily unavailable. Try again.', { cause: err }) : err;
     }

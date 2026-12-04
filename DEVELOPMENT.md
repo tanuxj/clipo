@@ -74,6 +74,9 @@ Scenes are opt-in too: `SCENES_ENABLED=true` on the API and the `scenes-worker` 
 
 Highlights are opt-in: `TRANSCRIPTION_ENABLED=true HIGHLIGHTS_ENABLED=true` on the API, `LLM_API_KEY` + `LLM_MODEL` (and `LLM_BASE_URL` unless OpenAI) for the worker, and `--profile highlights`
 (or `--stage highlights` on the host). Any OpenAI-compatible chat-completions endpoint works; the key never reaches the API.
+
+Clip rendering is opt-in too: `RENDERING_ENABLED=true` on the API and `--profile rendering` (or `--stage rendering` on the host, which needs ffmpeg with libass and the DejaVu fonts on PATH). No key is involved. `docker build` the ai-service image
+and run `pytest` in it: the render tests burn real captions and are skipped without ffmpeg.
 The tests that detect a real face use scikit-image's bundled photograph: `pip install scikit-image` first or that one test is skipped.
 
 Transcription is opt-in: `ELEVENLABS_API_KEY=... TRANSCRIPTION_ENABLED=true` and `docker compose --profile apps --profile transcription up -d --build`

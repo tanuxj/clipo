@@ -62,6 +62,7 @@ async function main(): Promise<void> {
 
   if (env.UPLOAD_CLEANUP_ENABLED) services.uploadCleanup.start(10 * 60_000);
   if (env.PROCESSING_RECONCILER_ENABLED) services.processing.startReconciler(60_000);
+  if (env.PROCESSING_RECONCILER_ENABLED && env.RENDERING_ENABLED) services.clips.startReconciler(60_000);
   if (!env.INTERNAL_API_TOKEN) {
     logger.warn('INTERNAL_API_TOKEN is not set: workers cannot reach the API, so uploaded videos will wait in the queue');
   }
@@ -90,6 +91,7 @@ async function main(): Promise<void> {
       await outbox.stop();
       await services.uploadCleanup.stop();
       await services.processing.stopReconciler();
+      await services.clips.stopReconciler();
       await closeRabbit();
       await closeRedis();
       await closeSequelize();

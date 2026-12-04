@@ -36,6 +36,9 @@ import { UsageService } from './modules/billing/usage.service';
 import { WebhookService } from './modules/billing/webhook.service';
 import { ScenesService } from './modules/scenes/scenes.service';
 import { HighlightsService } from './modules/highlights/highlights.service';
+import { ClipsService } from './modules/clips/clips.service';
+import { createClipsRouter } from './modules/clips/clips.routes';
+import { createInternalRendersRouter } from './modules/clips/clips.internal';
 import { DEFAULT_HIGHLIGHTS_CONFIG } from './modules/highlights/highlights.logic';
 import { TranscriptsService } from './modules/transcripts/transcripts.service';
 import { createInternalJobsRouter } from './modules/processing/processing.internal';
@@ -52,7 +55,7 @@ export interface Services {
   workspaceGuard: (minimumRole: WorkspaceRole) => RequestHandler;
   storage: StorageProvider;
   /** Routers nested under /workspaces/:workspaceId. */
-  nested: { projects: Router; videos: Router; uploads: Router; billing: Router };
+  nested: { projects: Router; videos: Router; uploads: Router; billing: Router; clips: Router };
   /** Public routes that need no session (the plan catalogue). */
   publicBilling: Router;
   /** POST /webhooks/dodo, mounted with a raw body parser. */
@@ -64,6 +67,9 @@ export interface Services {
   billingConfigured: boolean;
   uploadCleanup: UploadCleanupService;
   processing: ProcessingService;
+  clips: ClipsService;
+  /** Worker protocol for renders at /internal/v1/renders; null when INTERNAL_API_TOKEN is not set. */
+  internalRenders: Router | null;
   /** Worker protocol at /internal/v1/jobs; null when INTERNAL_API_TOKEN is not set. */
   internalJobs: Router | null;
 }
@@ -149,6 +155,20 @@ export function buildServices(
       workerUrlTtlSeconds: 3600,
     },
   });
+  const clips = new ClipsService({
+    sequelize,
+    storage,
+    config: {
+      renderingEnabled: env.RENDERING_ENABLED,
+      minSeconds: env.CLIP_MIN_SECONDS,
+      maxSeconds: env.CLIP_MAX_SECONDS,
+      maxAttempts: env.PROCESSING_MAX_ATTEMPTS,
+      stallSeconds: env.WORKER_STALL_SECONDS,
+      maxConcurrentPerWorkspace: env.RENDER_MAX_CONCURRENT_PER_WORKSPACE,
+      workerUrlTtlSeconds: 3600,
+      signedUrlTtlSeconds: env.R2_SIGNED_URL_TTL_SECONDS,
+    },
+  });
   const videosService = new VideosService(videosRepo, storage, lifecycle, env.R2_SIGNED_URL_TTL_SECONDS, processing);
   const uploadsService = new UploadsService({
     env,
@@ -173,6 +193,7 @@ export function buildServices(
     nested: {
       projects: createProjectsRouter({ controller: new ProjectsController(projectsService), guard: workspaceGuard }),
       videos: createVideosRouter({ controller: new VideosController(videosService), guard: workspaceGuard, processing, transcripts, scenes, highlights }),
+      clips: createClipsRouter({ service: clips, guard: workspaceGuard }),
       uploads: createUploadsRouter({ controller: new UploadsController(uploadsService), guard: workspaceGuard }),
       billing: createBillingRouter({ controller: billingController, guard: workspaceGuard }),
     },
@@ -184,6 +205,8 @@ export function buildServices(
     billingConfigured: provider !== null,
     uploadCleanup: new UploadCleanupService(videosRepo, lifecycle),
     processing,
+    clips,
+    internalRenders: env.INTERNAL_API_TOKEN ? createInternalRendersRouter(clips, env.INTERNAL_API_TOKEN) : null,
     internalJobs: env.INTERNAL_API_TOKEN ? createInternalJobsRouter(processing, env.INTERNAL_API_TOKEN) : null,
   };
 }

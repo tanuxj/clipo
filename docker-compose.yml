@@ -118,6 +118,11 @@ services:
       HIGHLIGHT_MAX_CANDIDATES: ${HIGHLIGHT_MAX_CANDIDATES:-10}
       HIGHLIGHT_WINDOW_SECONDS: ${HIGHLIGHT_WINDOW_SECONDS:-480}
       HIGHLIGHT_WINDOW_OVERLAP_SECONDS: ${HIGHLIGHT_WINDOW_OVERLAP_SECONDS:-90}
+      # Clip rendering (needs the rendering-worker; no key involved).
+      RENDERING_ENABLED: ${RENDERING_ENABLED:-false}
+      CLIP_MIN_SECONDS: ${CLIP_MIN_SECONDS:-3}
+      CLIP_MAX_SECONDS: ${CLIP_MAX_SECONDS:-180}
+      RENDER_MAX_CONCURRENT_PER_WORKSPACE: ${RENDER_MAX_CONCURRENT_PER_WORKSPACE:-3}
       # Storage: defaults target the local s3 container. For real R2 set all R2_* in .env and
       # override COMPOSE_R2_ENDPOINT to your https endpoint.
       R2_ENDPOINT: ${COMPOSE_R2_ENDPOINT:-http://s3:9000}
@@ -258,6 +263,17 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env to run the highlights worker}
       LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env to run the highlights worker}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+    healthcheck: *worker_health
+
+  # Clip rendering: FFmpeg only, no third-party key. Opt-in: `--profile rendering` with RENDERING_ENABLED=true on the API.
+  # Encoding is CPU-heavy, so the default is one render at a time per container; scale out with more containers.
+  rendering-worker:
+    <<: *worker
+    profiles: [rendering]
+    command: ["python", "-m", "app.workers.main", "--stage", "rendering"]
+    environment:
+      <<: *worker_env
+      WORKER_CONCURRENCY: ${RENDERING_WORKER_CONCURRENCY:-1}
     healthcheck: *worker_health
 
   # Speech-to-text (ElevenLabs Scribe). Opt-in: `docker compose --profile apps --profile transcription up -d`, with

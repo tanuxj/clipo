@@ -151,6 +151,12 @@ const schema = z.object({
    * server validates and scores them. Needs TRANSCRIPTION_ENABLED and a highlights worker with a model key (worker-only).
    */
   HIGHLIGHTS_ENABLED: booleanString.default(false),
+  /** Clip rendering (phase 9): lets people create clips and queues renders for a rendering worker. */
+  RENDERING_ENABLED: booleanString.default(false),
+  CLIP_MIN_SECONDS: z.coerce.number().min(1).max(60).default(3),
+  CLIP_MAX_SECONDS: z.coerce.number().min(10).max(600).default(180),
+  /** Renders a workspace may have queued or running at once. */
+  RENDER_MAX_CONCURRENT_PER_WORKSPACE: z.coerce.number().int().min(1).max(50).default(3),
   /** Requested clip length range, seconds. */
   HIGHLIGHT_MIN_SECONDS: z.coerce.number().min(5).max(300).default(20),
   HIGHLIGHT_MAX_SECONDS: z.coerce.number().min(10).max(600).default(90),
@@ -198,6 +204,9 @@ export function parseEnv(source: NodeJS.ProcessEnv): Env {
   }
   if (env.HIGHLIGHTS_ENABLED && !env.TRANSCRIPTION_ENABLED) {
     throw new EnvValidationError(['HIGHLIGHTS_ENABLED: needs TRANSCRIPTION_ENABLED=true (highlights are found in what was said)']);
+  }
+  if (env.CLIP_MIN_SECONDS >= env.CLIP_MAX_SECONDS) {
+    throw new EnvValidationError(['CLIP_MIN_SECONDS: must be below CLIP_MAX_SECONDS']);
   }
   if (env.HIGHLIGHT_MIN_SECONDS >= env.HIGHLIGHT_MAX_SECONDS) {
     throw new EnvValidationError(['HIGHLIGHT_MIN_SECONDS: must be below HIGHLIGHT_MAX_SECONDS']);

@@ -15,7 +15,7 @@ export function createWorkspacesRouter(deps: {
   authenticate: RequestHandler;
   guard: (minimumRole: WorkspaceRole) => RequestHandler;
   /** Feature routers mounted under /:workspaceId (each performs its own validation and role guard). */
-  nested?: { projects: Router; videos: Router; uploads: Router; billing: Router };
+  nested?: { projects: Router; videos: Router; uploads: Router; billing: Router; clips: Router };
 }): Router {
   const { controller: c, authenticate, guard, nested } = deps;
   const router = Router();
@@ -56,6 +56,7 @@ export function createWorkspacesRouter(deps: {
   if (nested) {
     router.use('/:workspaceId/projects', nested.projects);
     router.use('/:workspaceId/videos', nested.videos);
+    router.use('/:workspaceId/clips', nested.clips);
     router.use('/:workspaceId/uploads', nested.uploads);
     router.use('/:workspaceId/billing', nested.billing);
   }

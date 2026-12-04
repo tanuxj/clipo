@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # The scene stage reads the whole original once (a small proxy), so allow generous time per second of video.
     scenes_timeout_factor: float = Field(default=1.0, alias="SCENES_TIMEOUT_FACTOR", gt=0)
 
+    # ---- rendering ----
+    # Encoding is CPU-bound: the deadline is 300 s plus this many seconds per second of output.
+    render_timeout_factor: float = Field(default=4.0, alias="RENDER_TIMEOUT_FACTOR", gt=0)
+
     # ---- visual analysis (any OpenAI-compatible chat-completions API with image input) ----
     # The key lives only on the visual worker. The API never sees it.
     vision_api_key: str = Field(default="", alias="VISION_API_KEY")

@@ -89,6 +89,14 @@ requests cannot both claim the same transition. Every repository query takes `wo
 
 Deleting a video cascades to all of these; its objects under `.../audio/{videoId}/` and `.../frames/{videoId}/` are removed from storage first.
 
+## Schema added in phase 9 (clips)
+
+| Table | Notes |
+| --- | --- |
+| `clips` | the clip and its render job in one row: `source_video_id`, optional `highlight_id`, `title`, `start_seconds`/`end_seconds`, `aspect`, `fit` (`fill`/`blur`), `center_x` (null = automatic), `captions` JSONB (enabled, preset, position), `cues` JSONB (lines with per-word times, clip-relative), `status`, `render_run`/`attempt`/`max_attempts`/`progress`/`worker_id`/`heartbeat_at`, `render_spec` (the framing chosen for the last render), `warnings`, `error_code`/`error_message`, and the verified output (`output_key`, size, width, height, duration) |
+
+Deleting a video cascades to its clips; its files under `.../clips/{videoId}/` are removed from storage first. A deleted highlight leaves its clips (`highlight_id` becomes null).
+
 ## Rules for new tables
 
 - Workspace-owned data carries `workspace_id` (indexed) and is only ever queried through a repository that

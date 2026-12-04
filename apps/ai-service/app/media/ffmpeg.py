@@ -31,6 +31,7 @@ async def run_ffmpeg(
     on_progress: Optional[ProgressFn] = None,
     is_cancelled: CancelledFn = lambda: False,
     base_timeout: float = 300.0,
+    cwd: Optional[str] = None,
 ) -> None:
     """Runs `args` (which must include `-progress pipe:1`). `duration` is the output length progress is measured against.
 
@@ -38,7 +39,7 @@ async def run_ffmpeg(
     passes. ffmpeg is always killed and reaped, whatever happens.
     """
     try:
-        proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, cwd=cwd)
     except FileNotFoundError as exc:
         raise JobError("WORKER_MISCONFIGURED", "ffmpeg is not installed on the worker.", True) from exc
 

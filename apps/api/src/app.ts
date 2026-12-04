@@ -74,6 +74,8 @@ export function createApp(env: Env, deps: AppDependencies): Express {
   // chunks can be a few hundred KB, so this route gets its own, larger JSON limit.
   if (deps.services?.internalJobs) app.use('/internal/v1/jobs', express.json({ limit: '10mb' }), deps.services.internalJobs);
 
+  if (deps.services?.internalRenders) app.use('/internal/v1/renders', express.json({ limit: '1mb' }), deps.services.internalRenders);
+
   // Uploads go straight to R2 via presigned URLs, so API bodies stay small.
   // (Webhook routes added later need express.raw() mounted BEFORE this.)
   app.use(express.json({ limit: '1mb' }));

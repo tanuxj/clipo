@@ -99,7 +99,7 @@ jobs:
           cache-dependency-path: apps/ai-service/requirements.txt
       # The media tests run real ffmpeg/ffprobe (they are skipped, not faked, when the binaries are missing,
       # which would hide failures), so install them explicitly and fail if they are absent.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
       - run: ffmpeg -version | head -1 && ffprobe -version | head -1
       - run: pip install -r requirements.txt
       # Only the real-face check needs this (a bundled photograph); without it that one test is skipped, not faked.
